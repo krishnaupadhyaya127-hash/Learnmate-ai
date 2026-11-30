@@ -61,10 +61,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onStudyTopic, userId =
       const fname = fileList[0].name.toLowerCase();
       const isGeneric = /whatsapp|screenshot|img|pxl|photo|scan|\d{4}-\d{2}-\d{2}/i.test(fname);
       if (!docTitle) {
-        if (/00\.24|sepm|research/i.test(fname)) {
-          docTitle = "Types of Engineering Research (SEPM)";
-        } else if (/00\.17|dfa|automata/i.test(fname)) {
+        if (/dfa|automata|toc|myhill/i.test(fname)) {
           docTitle = "DFA Minimization (Table Filling Method)";
+        } else if (/ohm|circuit|resistor/i.test(fname)) {
+          docTitle = "Ohm's Law & Circuit Analysis";
+        } else if (/photo|bio|cell|plant/i.test(fname)) {
+          docTitle = "Photosynthesis & Cellular Energy";
         } else if (isGeneric) {
           docTitle = "Types of Engineering Research (SEPM)";
         } else {

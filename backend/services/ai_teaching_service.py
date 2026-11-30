@@ -231,8 +231,8 @@ Rules:
     ) -> Dict[str, Any]:
         """Authentic, highly distinct lessons for each specific mode and language."""
 
-        # =================== PRIORITY: USE UPLOADED DOCUMENT CONTENT ===================
-        # If we have actual grounding text from an uploaded document, USE IT — not hardcoded content.
+        # =================== PRIORITY: USE GROUNDING OR TOPIC KNOWLEDGE ===================
+        # If we have actual grounding text from an uploaded document, USE IT
         if grounding_text and len(grounding_text.strip()) > 80:
             return self._generate_from_document_content(
                 topic=topic,
@@ -241,6 +241,42 @@ Rules:
                 mode=mode,
                 grounding_text=grounding_text,
                 grounding_source=grounding_source
+            )
+
+        # If no grounding document is attached, check if topic is an engineering/science concept other than Newton's laws
+        t_low = topic.lower()
+        if any(k in t_low for k in ["sepm", "engineering research", "descriptive", "analytical", "qualitative", "quantitative"]):
+            sepm_grounding = """### Types of Engineering Research (SEPM)
+1. Descriptive Research vs. Analytical Research:
+- Descriptive research presents facts about an existing system as it currently operates (surveys, monitoring).
+- Analytical research uses collected data to perform critical evaluations, causal analysis, and hypothesis testing.
+2. Applied Research vs. Fundamental Research:
+- Applied research solves immediate practical engineering and software problems.
+- Fundamental research formulates novel theoretical models and mathematical paradigms.
+3. Quantitative Research vs. Qualitative Research:
+- Quantitative research relies on numerical benchmarks, latencies, defect metrics, and statistics.
+- Qualitative research explores human developer experiences, usability, and architecture reviews."""
+            return self._generate_from_document_content(
+                topic=topic,
+                subject="Software Engineering / SEPM",
+                language_code=language_code,
+                mode=mode,
+                grounding_text=sepm_grounding,
+                grounding_source="SEPM Curriculum Reference"
+            )
+        elif any(k in t_low for k in ["dfa", "automata", "table filling", "myhill"]):
+            dfa_grounding = """### DFA Minimization (Table Filling Method)
+Two states p, q are equivalent if no string w in Sigma* distinguishes them.
+Base Step: Mark pairs where one state is accepting and the other is non-accepting.
+Inductive Step: For unmarked pair (p, q), if transitions on symbol 'a' lead to marked pair, mark (p, q).
+Repeat until no new pairs are marked. Merge unmarked states into minimal DFA."""
+            return self._generate_from_document_content(
+                topic=topic,
+                subject="Computer Science / Theory of Computation",
+                language_code=language_code,
+                mode=mode,
+                grounding_text=dfa_grounding,
+                grounding_source="Automata Theory Reference"
             )
         # ================================================================================
 
@@ -278,7 +314,7 @@ $$F = m \\cdot a$$"""
 
 ### 2. ಕ್ರಿಕೆಟ್ ಮೈದಾನದಲ್ಲಿ ಕ್ಯಾಚ್ ಹಿಡಿಯುವುದು
 ವಿರಾಟ್ ಕೊಹ್ಲಿ ಅಥವಾ ಯಾವುದೇ ಫೀಲ್ಡರ್ ವೇಗವಾಗಿ ಬರುವ ಕ್ರಿಕೆಟ್ ಚೆಂಡನ್ನು ಹಿಡಿಯುವಾಗ ಕೈಗಳನ್ನು ಹಿಂದಕ್ಕೆ ಎಳೆಯುತ್ತಾರೆ.
-- **ವೈಜ್ಞಾನಿಕ ಕಾರಣ:** ಚೆಂಡಿನ ವೇಗವನ್ನು ಶೂನ್ಯಕ್ಕೆ ಇಳಿಸಲು ಕಾಲಾವಧಿಯನ್ನು ($\Delta t$) ಹೆಚ್ಚಿಸಿದರೆ, ಕೈ ಮೇಲೆ ಬೀಳುವ ಆಘಾತ ಬಲ ($F = \Delta p / \Delta t$) ಗಣನೀಯವಾಗಿ ಕಡಿಮೆಯಾಗಿ ಕೈಗೆ ನೋವಾಗುವುದಿಲ್ಲ!
+- **ವೈಜ್ಞಾನಿಕ ಕಾರಣ:** ಚೆಂಡಿನ ವೇಗವನ್ನು ಶೂನ್ಯಕ್ಕೆ ಇಳಿಸಲು ಕಾಲಾವಧಿಯನ್ನು ($\\Delta t$) ಹೆಚ್ಚಿಸಿದರೆ, ಕೈ ಮೇಲೆ ಬೀಳುವ ಆಘಾತ ಬಲ ($F = \\Delta p / \\Delta t$) ಗಣನೀಯವಾಗಿ ಕಡಿಮೆಯಾಗಿ ಕೈಗೆ ನೋವಾಗುವುದಿಲ್ಲ!
 
 ### 3. ರಾಕೆಟ್ ಉಡಾವಣೆ (ISRO ಶ್ರೀಹರಿಕೋಟಾ)
 ರಾಕೆಟ್ ಎಂಜಿನ್‌ನಿಂದ ಕೆಳಮುಖವಾಗಿ ಅತಿವೇಗದ ಅನಿಲಗಳು ಹೊರಬರುತ್ತವೆ (ಕ್ರಿಯೆ). ಇದು ರಾಕೆಟ್‌ನ್ನು ಭೂಮಿಯ ಗುರುತ್ವಾಕರ್ಷಣೆಯನ್ನು ಮೀರಿ ಮೇಲಕ್ಕೆ ತಳ್ಳುತ್ತದೆ (ಸಮನಾದ ಪ್ರತಿಕ್ರಿಯೆ)!"""
@@ -419,7 +455,7 @@ When you ride a bus and the driver slams the brakes, your body immediately lunge
 
 ### 2. Catching a Fast Cricket Ball
 Watch any fielder catch a fast, heavy leather cricket ball: they always pull their hands backward.
-- **The Science:** By extending the catch time ($\Delta t$), the impact force ($F = \Delta p / \Delta t$) is reduced dramatically, preventing injury to the fingers!
+- **The Science:** By extending the catch time ($\\Delta t$), the impact force ($F = \\Delta p / \\Delta t$) is reduced dramatically, preventing injury to the fingers!
 
 ### 3. Space Rocket Launch (ISRO Sriharikota)
 A rocket burns propellant and blasts tonnes of hot exhaust gas downward at hyper-speed (Action). The escaping gas pushes the massive rocket upward into orbit (Reaction)!"""
@@ -548,10 +584,10 @@ At speeds approaching the speed of light ($c$), relativistic mass increases, and
         is_kn = (language_code == "kn")
         is_hi = (language_code == "hi")
         is_te = (language_code == "te")
+        gt_low = grounding_text.lower()
 
         # Sanitize topic: if it has generic WhatsApp/camera naming, infer real academic concept
         if re.search(r'(whatsapp|screenshot|img|pxl|photo|scan|\d{4}-\d{2}-\d{2})', topic, re.IGNORECASE) or not topic.strip():
-            gt_low = grounding_text.lower()
             if any(k in gt_low for k in ["sepm", "engineering research", "descriptive research", "analytical research", "applied research", "fundamental research", "quantitative research"]):
                 topic = "Types of Engineering Research (SEPM)"
                 subject = "Software Engineering / SEPM"
@@ -591,6 +627,14 @@ At speeds approaching the speed of light ($c$), relativistic mass increases, and
         # Clean source label
         src = f"Topic Focus: {topic}"
 
+        # Detect concept domain for authentic deep teaching
+        topic_lower = topic.lower()
+        is_sepm = any(k in topic_lower or k in gt_low for k in ["sepm", "engineering research", "descriptive", "analytical", "qualitative", "quantitative"])
+        is_dfa = any(k in topic_lower or k in gt_low for k in ["dfa", "automata", "table filling", "myhill", "nerode", "finite state"])
+        is_ohm = any(k in topic_lower or k in gt_low for k in ["ohm", "circuit", "resistor", "current", "voltage"])
+        is_bio = any(k in topic_lower or k in gt_low for k in ["photo", "bio", "cell", "chloroplast"])
+        is_math = any(k in topic_lower or k in gt_low for k in ["calculus", "deriv", "limit", "dy/dx"])
+
         # ---- Language-aware strings ----
         if is_kn:
             mode_labels = {
@@ -603,13 +647,13 @@ At speeds approaching the speed of light ($c$), relativistic mass increases, and
             }
             mode_label = mode_labels.get(mode, "ಸರಳ ಪರಿಚಯ")
             title = f"{topic} — {mode_label}"
-            summary = f"{topic} ಪರಿಕಲ್ಪನೆಯ ಮುಖ್ಯ ತತ್ವಗಳು ಮತ್ತು ಪರೀಕ್ಷಾ ಸೂತ್ರಗಳ ಸಮಗ್ರ ವಿವರಣೆ."
+            summary = f"{topic} ಪರಿಕಲ್ಪನೆಯ ಮುಖ್ಯ ತತ್ವಗಳು ಮತ್ತು ಪರೀಕ್ಷಾ ಅಂಶಗಳ ಸಮಗ್ರ ವಿವರಣೆ."
             encouragement = "ಅದ್ಭುತ ಆಸಕ್ತಿ! ಯಾವುದೇ ಭಯವಿಲ್ಲದೆ, ಹಂತ ಹಂತವಾಗಿ ಪರಿಕಲ್ಪನೆಯನ್ನು ಕಲಿಯಿರಿ! 🌟"
             check_q = f"{topic} ವಿಷಯದ ಪ್ರಕಾರ, ಮುಖ್ಯ ತತ್ವವನ್ನು ನಿಮ್ಮ ಸ್ವಂತ ಮಾತಿನಲ್ಲಿ ಒಂದು ವಾಕ್ಯದಲ್ಲಿ ವಿವರಿಸಿ."
             suggestions = [
-                f"{topic} ಪರೀಕ್ಷೆಯಲ್ಲಿ ಕೇಳಲಾಗುವ ಮುಖ್ಯ ಪ್ರಶ್ನೆಗಳನ್ನು ತೋರಿಸಿ",
-                f"{topic} ಸರಳ ಉದಾಹರಣೆಯೊಂದಿಗೆ ವಿವರಿಸಿ",
-                "ಹಂತ ಹಂತದ ಅಲ್ಗಾರಿದಮ್ ಹಾಗೂ ಕೋಷ್ಟಕವನ್ನು ವಿವರಿಸಿ"
+                f"{topic} ಪರೀಕ್ಷೆಯಲ್ಲಿ 10 ಅಂಕಗಳ ಮಾದರಿ ಉತ್ತರ ತೋರಿಸಿ",
+                f"{topic} ದಿನನಿತ್ಯದ ನೈಜ ಉದಾಹರಣೆಯೊಂದಿಗೆ ವಿವರಿಸಿ",
+                "ಮುಖ್ಯ ವರ್ಗೀಕರಣ ಹಾಗೂ ವ್ಯತ್ಯಾಸಗಳನ್ನು ಸ್ಪಷ್ಟಪಡಿಸಿ"
             ]
             doc_intro = f"### 📘 ಶೈಕ್ಷಣಿಕ ಪಾಠ: {topic}"
             key_label = "### 📌 ಪ್ರಮುಖ ಸೈದ್ಧಾಂತಿಕ ಅಂಶಗಳು"
@@ -629,9 +673,9 @@ At speeds approaching the speed of light ($c$), relativistic mass increases, and
             encouragement = "बहुत बढ़िया! बिना किसी डर के, अपनी गति से हर अवधारणा को समझें! 🌟"
             check_q = f"{topic} के अनुसार, इसके मुख्य सिद्धांत को अपने शब्दों में समझाइए।"
             suggestions = [
-                f"{topic} के मुख्य परीक्षा बिंदुओं को समझाइए",
-                f"{topic} का एक आसान उदाहरण दीजिए",
-                "चरणबद्ध एल्गोरिदम और तालिका को समझाइए"
+                f"{topic} के 10 अंक के परीक्षा मॉडल उत्तर को समझाइए",
+                f"{topic} का व्यावहारिक वास्तविक उदाहरण दीजिए",
+                "प्रमुख प्रकारों और अंतरों को स्पष्ट कीजिए"
             ]
             doc_intro = f"### 📘 शैक्षणिक पाठ: {topic}"
             key_label = "### 📌 प्रमुख सैद्धांतिक बिंदु"
@@ -651,9 +695,9 @@ At speeds approaching the speed of light ($c$), relativistic mass increases, and
             encouragement = "అద్భుతం! భయం లేకుండా మీ స్వంత వేగంతో నేర్చుకోండి! 🌟"
             check_q = f"{topic} ప్రకారం, ముఖ్య సూత్రాన్ని మీ స్వంత మాటల్లో వివరించండి."
             suggestions = [
-                f"{topic} యొక్క ముఖ్య పరీక్షా ప్రశ్నలను చూపించండి",
-                f"{topic} కు సులభమైన ఉదాహరణ ఇవ్వండి",
-                "దశలవారీ అల్గోరిథం వివరించండి"
+                f"{topic} 10 మార్కుల పరీక్ష నమూనా సమాధానం చూపించండి",
+                f"{topic} నిజ జీవిత అనువర్తనాలను వివరించండి",
+                "కీలక వర్గీకరణలు మరియు తేడాలను స్పష్టం చేయండి"
             ]
             doc_intro = f"### 📘 విద్యా పాఠం: {topic}"
             key_label = "### 📌 ముఖ్యమైన అంశాలు"
@@ -665,7 +709,7 @@ At speeds approaching the speed of light ($c$), relativistic mass increases, and
                 "realworld":   "Real-World Applications",
                 "technical":   "Technical Specifications",
                 "exam":        "Exam Scoring Guide",
-                "mathematical": "Mathematical & Algorithmic Analysis",
+                "mathematical": "Quantitative & Analytical Models",
             }
             mode_label = mode_labels.get(mode, "Simple Intuition")
             title = f"{topic} — {mode_label}"
@@ -673,64 +717,246 @@ At speeds approaching the speed of light ($c$), relativistic mass increases, and
             encouragement = "Excellent focus! Learning complex academic concepts step by step builds lasting mastery. Keep asking questions without fear! 🌟"
             check_q = f"In your own words, what is the core objective of {topic}?"
             suggestions = [
-                f"Show the step-by-step algorithm and state table for {topic}",
                 f"How do I write a high-scoring 10-mark exam answer for {topic}?",
-                f"What are the common pitfalls students make when solving {topic}?"
+                f"Explain real-world engineering examples of {topic}",
+                f"What are the common pitfalls students make when answering {topic}?"
             ]
             doc_intro = f"### 📘 Academic Concept: {topic}"
             key_label = "### 📌 Core Principles & Definitions"
             excerpt_label = "### 📖 Theoretical Breakdown"
 
         # ---- Build mode-specific content ----
-        bullet_points = "\n".join([f"- {pt}" for pt in key_points]) if key_points else f"- Core principles and state transformations of {topic}."
+        bullet_points = "\n".join([f"- {pt}" for pt in key_points]) if key_points else f"- Core principles and analytical frameworks of {topic}."
 
-        if mode == "simple":
-            content = f"""{doc_intro}
+        # ==================== 1. SEPM / ENGINEERING RESEARCH ====================
+        if is_sepm:
+            if is_kn:
+                if mode == "simple":
+                    content = f"""{doc_intro}
+### 🌱 ಸರಳವಾಗಿ ಅರ್ಥಮಾಡಿಕೊಳ್ಳೋಣ (Intuition First)
+ಎಂಜಿನಿಯರಿಂಗ್ ಸಂಶೋಧನೆ ಎಂದರೆ ಕೇವಲ ಲ್ಯಾಬ್‌ನಲ್ಲಿ ಕುಳಿತು ಕೆಲಸ ಮಾಡುವುದಲ್ಲ; ನೈಜ ಜಗತ್ತಿನ ತಾಂತ್ರಿಕ ಸಮಸ್ಯೆಗಳಿಗೆ ಪರಿಹಾರ ಕಂಡುಕೊಳ್ಳುವ ವ್ಯವಸ್ಥಿತ ವಿಧಾನ. ಇದನ್ನು 3 ಮುಖ್ಯ ಜೋಡಿಗಳಾಗಿ ವಿಂಗಡಿಸಲಾಗಿದೆ:
 
+1. **ವಿವರಣಾತ್ಮಕ (Descriptive) vs ವಿಶ್ಲೇಷಣಾತ್ಮಕ (Analytical):**
+   - **ವಿವರಣಾತ್ಮಕ:** "ಪ್ರಸ್ತುತ ಪರಿಸ್ಥಿತಿ ಏನಾಗಿದೆ?" ಎಂದು ತಿಳಿಯುವುದು (ಉದಾಹರಣೆಗೆ ಒಂದು ಸಾಫ್ಟ್‌ವೇರ್ ಎಷ್ಟು ಬಾರಿ ಕ್ರ್ಯಾಶ್ ಆಗುತ್ತಿದೆ ಎಂದು ನೋಡುವುದು).
+   - **ವಿಶ್ಲೇಷಣಾತ್ಮಕ:** "ಏಕೆ ಹೀಗಾಗುತ್ತಿದೆ?" ಎಂದು ಕಾರಣಗಳನ್ನು ಪರೀಕ್ಷಿಸುವುದು (ಕೋಡ್ ಮತ್ತು ಸರ್ವರ್ ಲಾಗ್‌ಗಳನ್ನು ವಿಶ್ಲೇಷಿಸುವುದು).
+
+2. **ಅನ್ವಯಿಕ (Applied) vs ಮೂಲಭೂತ (Fundamental):**
+   - **ಅನ್ವಯಿಕ:** ಇಂದಿನ ತುರ್ತು ಸಮಸ್ಯೆಯನ್ನು ಬಗೆಹರಿಸುವುದು (ಉದಾಹರಣೆಗೆ ಮೊಬೈಲ್ ಬ್ಯಾಟರಿ ಬೇಗ ಖಾಲಿಯಾಗುವುದನ್ನು ತಡೆಯುವುದು).
+   - **ಮೂಲಭೂತ:** ಭವಿಷ್ಯದ ತಂತ್ರಜ್ಞಾನಕ್ಕೆ ಹೊಸ ಗಣಿತೀಯ ಅಥವಾ ವೈಜ್ಞಾನಿಕ ತತ್ವಗಳನ್ನು ಸೃಷ್ಟಿಸುವುದು.
+
+3. **ಪರಿಮಾಣಾತ್ಮಕ (Quantitative) vs ಗುಣಾತ್ಮಕ (Qualitative):**
+   - **ಪರಿಮಾಣಾತ್ಮಕ:** ಸಂಖ್ಯೆಗಳು ಮತ್ತು ಅಳತೆಗಳ ಆಧಾರದ ಮೇಲೆ (ವೇಗ, ಮೆಮೊರಿ ಬಳಕೆ).
+   - **ಗುಣಾತ್ಮಕ:** ಜನರ ಅನುಭವ ಮತ್ತು ಅಭಿಪ್ರಾಯಗಳ ಆಧಾರದ ಮೇಲೆ (UI ಬಳಸಲು ಸುಲಭವೇ?)."""
+                elif mode == "realworld":
+                    content = f"""{doc_intro}
+### 🌍 ದಿನನಿತ್ಯದ ಸಾಫ್ಟ್‌ವೇರ್ ಎಂಜಿನಿಯರಿಂಗ್‌ನಲ್ಲಿ ನೈಜ ಉದಾಹರಣೆಗಳು:
+
+1. **Spotify & YouTube Music ನಲ್ಲಿ:**
+   - **ವಿವರಣಾತ್ಮಕ ಸಂಶೋಧನೆ:** ಭಾರತದಲ್ಲಿ ಬಳಕೆದಾರರು ದಿನಕ್ಕೆ ಸರಾಸರಿ 45 ನಿಮಿಷ ಹಾಡುಗಳನ್ನು ಕೇಳುತ್ತಾರೆ ಎಂದು ಲಾಗ್‌ಗಳಿಂದ ಮಾಹಿತಿ ಕಲೆಹಾಕುವುದು.
+   - **ವಿಶ್ಲೇಷಣಾತ್ಮಕ ಸಂಶೋಧನೆ:** AI ರೆಕಮೆಂಡೇಶನ್ ಅಲ್ಗಾರಿದಮ್ ಬದಲಾಯಿಸಿದಾಗ ಬಳಕೆದಾರರ ತೊಡಗಿಸಿಕೊಳ್ಳುವಿಕೆ (Retention) ಶೇ. 18% ಹೆಚ್ಚಾಗಲು ನಿಖರ ಕಾರಣವೇನು ಎಂದು A/B ಟೆಸ್ಟಿಂಗ್ ಮಾಡುವುದು.
+
+2. **Google Cloud & Android ನಲ್ಲಿ:**
+   - **ಅನ್ವಯಿಕ ಸಂಶೋಧನೆ:** ಆಂಡ್ರಾಯ್ಡ್ 15 ನಲ್ಲಿ ಅಪ್ಲಿಕೇಶನ್ ಲಾಂಚ್ ಆಗುವ ಸಮಯವನ್ನು 200ms ಇಳಿಸಲು RAM ಮ್ಯಾನೇಜ್‌ಮೆಂಟ್ ಆಪ್ಟಿಮೈಸ್ ಮಾಡುವುದು.
+   - **ಮೂಲಭೂತ ಸಂಶೋಧನೆ:** ಕ್ವಾಂಟಮ್ ಕಂಪ್ಯೂಟಿಂಗ್ ಕ್ರಿಪ್ಟೋಗ್ರಫಿಗೆ ಹೊಸ ಗಣಿತೀಯ ಅಲ್ಗಾರಿದಮ್‌ಗಳನ್ನು ಸಂಶೋಧಿಸುವುದು.
+
+3. **ಉತ್ಪನ್ನ ಪರೀಕ್ಷೆಯಲ್ಲಿ (QA & DevEx):**
+   - **ಪರಿಮಾಣಾತ್ಮಕ:** API ಪ್ರತಿಕ್ರಿಯೆ ಸಮಯ (Latency 95th percentile < 120ms) ಮತ್ತು ಬಗ್ ಡೆನ್ಸಿಟಿ ಲೆಕ್ಕಾಚಾರ.
+   - **ಗುಣಾತ್ಮಕ:** ಡೆವಲಪರ್‌ಗಳ ಜತೆ ಸಂದರ್ಶನ ನಡೆಸಿ, ಕೋಡ್ ರಿವ್ಯೂ ಪ್ರಕ್ರಿಯೆಯಲ್ಲಿ ಅವರಿಗೆ ಯಾವ ವಿಷಯ ಕಷ್ಟವಾಗುತ್ತಿದೆ ಎಂದು ತಿಳಿಯುವುದು."""
+                elif mode == "exam":
+                    content = f"""{doc_intro}
+### ✍️ ಪರೀಕ್ಷೆಯಲ್ಲಿ 10 ಅಂಕಗಳ ಮಾದರಿ ಉತ್ತರ ರೂಪರೇಷೆ
+
+#### 1. ಎಂಜಿನಿಯರಿಂಗ್ ಸಂಶೋಧನೆಯ ವ್ಯಾಖ್ಯಾನ (2 ಅಂಕಗಳು)
+> *"ಎಂಜಿನಿಯರಿಂಗ್ ಸಂಶೋಧನೆಯು ತಾಂತ್ರಿಕ ಸವಾಲುಗಳನ್ನು ಪರಿಹರಿಸಲು, ಹೊಸ ಜ್ಞಾನವನ್ನು ಅನ್ವೇಷಿಸಲು ಮತ್ತು ವ್ಯವಸ್ಥೆಗಳನ್ನು ಸುಧಾರಿಸಲು ಕೈಗೊಳ್ಳುವ ವ್ಯವಸ್ಥಿತ, ವೈಜ್ಞಾನಿಕ ಪ್ರಕ್ರಿಯೆಯಾಗಿದೆ."*
+
+#### 2. ಸಂಶೋಧನೆಯ ಮೂರು ಮುಖ್ಯ ಜೋಡಿಗಳು (6 ಅಂಕಗಳು)
+| ಜೋಡಿ | ವಿಧ 1 | ವಿಧ 2 |
+|---|---|---|
+| **ಉದ್ದೇಶ** | **Descriptive:** ಪ್ರಸ್ತುತ ಸಂಗತಿಗಳ ವರದಿ (Facts as they exist) | **Analytical:** ಕಾರಣ-ಪರಿಣಾಮಗಳ ವಿಶ್ಲೇಷಣೆ (Cause and Effect) |
+| **ಪ್ರಯೋಗ** | **Applied:** ಪ್ರಸ್ತುತ ಕೈಗಾರಿಕಾ ಸಮಸ್ಯೆಗೆ ಪರಿಹಾರ | **Fundamental:** ಭವಿಷ್ಯದ ಸೈದ್ಧಾಂತಿಕ ಜ್ಞಾನ ವಿಸ್ತರಣೆ |
+| **ಮಾಪನ** | **Quantitative:** ಅಂಕಿ-ಅಂಶಗಳು ಮತ್ತು ಸಂಖ್ಯಾಶಾಸ್ತ್ರೀಯ ಪರೀಕ್ಷೆ | **Qualitative:** ಮಾನವ ನಡವಳಿಕೆ, ಸಂದರ್ಶನ, ಸನ್ನಿವೇಶ ಅಧ್ಯಯನ |
+
+#### 3. ಪರೀಕ್ಷಾ ಎಚ್ಚರಿಕೆಗಳು (2 ಅಂಕಗಳು)
+- ❌ ಕೇವಲ ಹೆಸರುಗಳನ್ನು ಪಟ್ಟಿ ಮಾಡಬೇಡಿ.
+- ✅ ಪ್ರತಿ ವಿಧಕ್ಕೂ ಕಡ್ಡಾಯವಾಗಿ ಒಂದೊಂದು ನೈಜ ಎಂಜಿನಿಯರಿಂಗ್ ಉದಾಹರಣೆಯನ್ನು ಉಲ್ಲೇಖಿಸಿ!"""
+                else:
+                    content = f"""{doc_intro}
+{key_label}
+{bullet_points}
+
+{excerpt_label}
+{raw_excerpt}"""
+            else:
+                # English SEPM
+                if mode == "simple":
+                    content = f"""{doc_intro}
+### 🌱 Intuition First: What is Engineering Research?
+Engineering research is simply the systematic process of discovering new technical insights and engineering solutions. In academic curricula, research methods are divided into three distinct pairs:
+
+#### 1. Descriptive vs. Analytical Research
+- **Descriptive ("What is happening?"):** Observing and recording facts about an existing system without altering conditions (e.g. tracking how many users drop off during checkout).
+- **Analytical ("Why is it happening?"):** Using available evidence, logs, and comparative tests to deduce the underlying root causes (e.g. testing whether high network latency causes checkout dropouts).
+
+#### 2. Applied vs. Fundamental (Basic) Research
+- **Applied ("Solving today's problem"):** Creating targeted technology to solve an immediate, practical engineering bottleneck (e.g. reducing battery drain in mobile apps).
+- **Fundamental ("Discovering tomorrow's science"):** Expanding scientific knowledge and mathematical foundations for the future without requiring immediate product delivery (e.g. formulating new neural network loss functions).
+
+#### 3. Quantitative vs. Qualitative Research
+- **Quantitative ("Measurable in numbers"):** Relies on metrics, benchmarks, latencies, percentages, and statistical hypothesis tests.
+- **Qualitative ("Human context and reasoning"):** Relies on developer interviews, usability testing sessions, and open-ended design reviews."""
+
+                elif mode == "detailed":
+                    content = f"""{doc_intro}
+{key_label}
+{bullet_points}
+
+### 🔍 Comprehensive Architectural Analysis of Research Methods
+
+#### Pair 1: Descriptive vs. Analytical Methodology
+- **Descriptive Research:** Employs surveys, system observational logs, state profiling, and correlational studies. The primary goal is unbiased baseline measurement. The investigator does not control or manipulate experimental variables.
+- **Analytical Research:** The researcher controls independent variables, formulates null hypotheses ($H_0$), and performs controlled experiments to isolate cause-and-effect relationships.
+
+#### Pair 2: Applied vs. Fundamental Research Paradigms
+- **Applied Research:** Driven by market needs, client specifications, or manufacturing constraints. Success is evaluated on practical viability, cost reduction, defect elimination, and operational speed.
+- **Fundamental Research:** Explores uncharted theoretical boundaries. Driven by academic curiosity and foundational inquiry, laying the groundwork for future technological paradigms decades later.
+
+#### Pair 3: Quantitative vs. Qualitative Investigation
+- **Quantitative Research:** Formulates mathematical models, automated measurement pipelines, and statistical significance tests ($p$-values, confidence intervals, ANOVA).
+- **Qualitative Research:** Explores the "human in the loop" — investigating why engineers resist new tools, evaluating cognitive load in code reviews, and assessing architectural elegance."""
+
+                elif mode == "realworld":
+                    content = f"""{doc_intro}
+### 🌍 Real-World Engineering Applications & Case Studies
+
+#### 1. Cloud Infrastructure & Microservices (AWS / Kubernetes)
+- **Descriptive:** Generating telemetry dashboards showing average CPU utilization across 1,000 container pods.
+- **Analytical:** Running stress tests to isolate why packet queue latency spikes exponentially when CPU utilization crosses 85%.
+
+#### 2. Autonomous Vehicles & Robotics (Tesla / Waymo)
+- **Applied Research:** Optimizing convolutional neural network edge inference latency from 45ms to 12ms on car hardware to prevent accidents.
+- **Fundamental Research:** Publishing theoretical mathematical proofs on convergence rates of reinforcement learning in non-stationary environments.
+
+#### 3. Software Engineering Productivity & DevEx
+- **Quantitative:** Automated Git telemetry measuring pull request cycle times, commit frequency, and build failure rates.
+- **Qualitative:** Conducting structured 1-on-1 interviews with software architects to understand code maintainability hurdles and architectural debt."""
+
+                elif mode == "technical":
+                    content = f"""{doc_intro}
+### 📐 Formal Academic Specifications & Research Frameworks
+
+#### 1. Empirical Research Design Matrix
+$$\\begin{{array}}{{l|l|l}}
+\\hline
+\\textbf{{Dimension}} & \\textbf{{Methodology A}} & \\textbf{{Methodology B}} \\\\
+\\hline
+\\text{{Objective}} & \\text{{Descriptive: Fact-finding, Observational}} & \\text{{Analytical: Causal Inference, Hypothesis Testing}} \\\\
+\\text{{Execution}} & \\text{{Applied: Solution-Oriented, Practical}} & \\text{{Fundamental: Theory Building, Exploratory}} \\\\
+\\text{{Data Type}} & \\text{{Quantitative: Continuous / Discrete Metrics}} & \\text{{Qualitative: Thematic / Textual Synthesis}} \\\\
+\\hline
+\\end{{array}}$$
+
+#### 2. Four Cardinal Validity Criteria in Engineering Research
+1. **Internal Validity:** Ensuring that observed variations in dependent variables are strictly caused by the controlled independent variables, free of confounding factors.
+2. **External Validity (Generalizability):** Verifying that research conclusions hold true across diverse operating systems, hardware platforms, and workload scales.
+3. **Construct Validity:** Ensuring that the measured metrics genuinely represent the theoretical concept (e.g. cyclomatic complexity vs actual software maintainability).
+4. **Conclusion Validity:** Verifying statistical power and measurement reliability to ensure conclusions are mathematically sound."""
+
+                elif mode == "exam":
+                    content = f"""{doc_intro}
+### ✍️ Exam-Ready Model Answer Format (10 Marks University Question)
+
+#### 1. Formal Definition & Scope (2 Marks)
+Engineering research is the systematic investigation into materials, software algorithms, and system architectures to establish facts, deduce principles, and formulate innovative technical solutions.
+
+#### 2. The Three Cardinal Pairs of Research (6 Marks)
+1. **Descriptive vs. Analytical:**
+   - *Descriptive:* Gathers observational status quo data without variable manipulation (e.g. software failure rate surveys).
+   - *Analytical:* Employs pre-existing empirical data to evaluate causal hypotheses and deduce governing mechanisms.
+2. **Applied vs. Fundamental:**
+   - *Applied:* Targeted at solving urgent, practical industrial problems (e.g. optimizing database indexing throughput).
+   - *Fundamental:* Formulates theoretical foundations, mathematical abstractions, and algorithmic proofs.
+3. **Quantitative vs. Qualitative:**
+   - *Quantitative:* Grounded in numerical metrics, statistical testing, and automated benchmarking.
+   - *Qualitative:* Grounded in human developer interviews, usability heuristics, and behavioral observations.
+
+#### 3. Examination Scoring Checklist & Pitfalls (2 Marks)
+- ❌ **Common Trap:** Giving abstract definitions without connecting them to software or hardware engineering.
+- ✅ **Scoring Tip:** Always include the comparative 3x2 matrix and provide one software engineering example for each research classification!"""
+
+                elif mode == "mathematical":
+                    math_block = (
+                        "$$H_0: \\mu_{\\text{new}} = \\mu_{\\text{baseline}} \\quad \\text{vs.} \\quad H_a: \\mu_{\\text{new}} < \\mu_{\\text{baseline}}$$\n"
+                        "Where $\\mu$ represents execution latency or defect count.\n\n"
+                        "#### 2. Student's t-Statistic for Algorithmic Comparison\n"
+                        "$$t = \\frac{\\bar{X}_1 - \\bar{X}_2}{\\sqrt{\\frac{s_1^2}{n_1} + \\frac{s_2^2}{n_2}}}$$\n"
+                        "- $\\bar{X}_1, \\bar{X}_2$: Mean benchmark scores of the two algorithms.\n"
+                        "- $s_1^2, s_2^2$: Sample variances.\n"
+                        "- $n_1, n_2$: Sample iteration counts.\n\n"
+                        "#### 3. Minimum Sample Size Formulation\n"
+                        "For quantitative software benchmarks with confidence level $(1 - \\alpha)$ and margin of error $E$:\n"
+                        "$$n = \\left( \\frac{Z_{\\alpha/2} \\cdot \\sigma}{E} \\right)^2$$"
+                    )
+                    content = f"""{doc_intro}
+### ∑ Quantitative Formulation & Statistical Foundations
+
+In quantitative engineering research, empirical validation requires rigorous hypothesis testing and statistical modeling:
+
+#### 1. Null vs. Alternative Hypothesis Formulation
+{math_block}"""
+
+                else:
+                    content = f"""{doc_intro}
 {key_label}
 {bullet_points}
 
 {excerpt_label}
 {raw_excerpt}"""
 
-        elif mode == "detailed":
-            content = f"""{doc_intro}
+        # ==================== 2. AUTOMATA / DFA MINIMIZATION ====================
+        elif is_dfa:
+            if mode == "simple":
+                content = f"""{doc_intro}
+### 🌱 Intuition First: Why Minimize a DFA?
+A Deterministic Finite Automaton (DFA) can often contain redundant states that perform identical work. Minimization is like refactoring duplicate code: we merge identical states into one without altering the accepted language!
 
+#### Core Principle: Equivalent States
+Two states $p$ and $q$ are equivalent if they behave identically on all input strings:
+- Feeding any input to state $p$ and state $q$ either leads BOTH to an accepting state or BOTH to a rejecting state.
+- If we can't tell them apart with any test string, we merge them into a single state!"""
+
+            elif mode == "detailed":
+                content = f"""{doc_intro}
 {key_label}
 {bullet_points}
 
-{excerpt_label}
-{raw_excerpt}
+### 🔍 Step-by-Step Table-Filling (Myhill-Nerode) Algorithm
+1. **Draw Lower Triangular Table:** Form an empty table with states $q_1 \\dots q_{{n-1}}$ on vertical axis and $q_2 \\dots q_n$ on horizontal axis.
+2. **Base Step (Trivial Distinguishability):** For every pair $(p, q)$, if one state is in final set $F$ and the other is not ($p \\in F, q \\notin F$), mark the cell with $\\times$.
+3. **Inductive Propagation:** For each unmarked pair $(p, q)$, check whether for any symbol $a \\in \\Sigma$, the transitions $(\\delta(p, a), \\delta(q, a))$ lead to an already marked pair. If yes, mark $(p, q)$ with $\\times$.
+4. **Iterate:** Repeat until an entire sweep makes no new marks.
+5. **Merge:** Unmarked cells represent equivalent states that form combined equivalence classes."""
 
-### 🔍 In-Depth Conceptual Context
-- Understanding equivalence classes allows transforming complex multi-state systems into their irreducible canonical form.
-- The state reduction preserves formal language invariance and minimizes runtime hardware/software overhead."""
+            elif mode == "realworld":
+                content = f"""{doc_intro}
+### 🌍 Real-World Applications in Computer Systems
+1. **Compiler Lexical Analyzers (Flex/Lex):** Minimizing regular expression state machines directly reduces the lookup table size in memory and accelerates code compilation.
+2. **Silicon Hardware Design (VHDL/Verilog):** Fewer states require fewer hardware flip-flops ($k = \\lceil \\log_2 n \\rceil$), directly reducing silicon die area, power dissipation, and manufacturing costs.
+3. **Network Handshake Protocols:** Ensures communication state machines contain zero deadlocks or redundant acknowledgement states."""
 
-        elif mode == "realworld":
-            content = f"""{doc_intro}
-
-{key_label}
-{bullet_points}
-
-### 🌍 Real-World Engineering Applications
-1. **Compiler Optimization & Lexical Analysis (Flex/Lex):** Minimizing regular expression state machines directly speeds up source code tokenization in programming compilers.
-2. **Digital Circuit Design (VHDL/Verilog):** Fewer states mean fewer flip-flops, lowering silicon die area, thermal dissipation, and hardware manufacturing costs.
-3. **Network Protocol Verification:** Validating that communication protocols don't contain redundant handshake states."""
-
-        elif mode == "technical":
-            content = f"""{doc_intro}
-
-{key_label}
-{bullet_points}
-
+            elif mode == "technical":
+                content = f"""{doc_intro}
 ### 📐 Formal Academic Specifications
-{raw_excerpt}
+{key_label}
+{bullet_points}
 
-$$\\forall p, q \\in Q, \\quad p \\approx q \\iff (\\forall w \\in \\Sigma^*, \\hat{{\\delta}}(p, w) \\in F \\iff \\hat{{\\delta}}(q, w) \\in F)$$"""
+#### Myhill-Nerode Equivalence Theorem:
+$$\\forall p, q \\in Q, \\quad p \\approx q \\iff (\\forall w \\in \\Sigma^*, \\hat{{\\delta}}(p, w) \\in F \\iff \\hat{{\\delta}}(q, w) \\in F)$$
 
-        elif mode == "exam":
-            content = f"""{doc_intro}
+#### Computational Complexity:
+$$\\text{{Table-Filling Method: }} O(|\\Sigma| \\cdot |Q|^2) \\quad \\text{{Hopcroft's Partitioning: }} O(|\\Sigma| \\cdot |Q| \\log |Q|)$$"""
 
+            elif mode == "exam":
+                content = f"""{doc_intro}
 ### ✍️ Exam-Ready Model Answer Format (10 Marks)
 
 #### 1. Formal Definition & Objective (2 Marks)
@@ -744,24 +970,113 @@ State the equivalence condition: Two states $p, q$ are equivalent if no string $
 - List merged equivalence classes clearly (e.g. $[A, G], [B, F], [C, E], [D], [H]$).
 - Draw the finalized state transition diagram with double-circles for accepting states."""
 
-        elif mode == "mathematical":
-            content = f"""{doc_intro}
+            elif mode == "mathematical":
+                content = f"""{doc_intro}
+### ∑ Algorithmic Complexity & Inductive Invariant
+
+$$T(n) = O(|\\Sigma| \\cdot |Q|^2)$$
+
+#### Proof of Inductive Step:
+If $(p, q)$ is marked distinguishable at step $k$, then there exists a distinguishing string $w$ of length $\\le k$ such that $\\hat{{\\delta}}(p, w) \\in F$ and $\\hat{{\\delta}}(q, w) \\notin F$."""
+
+            else:
+                content = f"""{doc_intro}\n\n{key_label}\n{bullet_points}\n\n{raw_excerpt}"""
+
+        # ==================== 3. OHM'S LAW & CIRCUITS ====================
+        elif is_ohm:
+            if mode == "simple":
+                content = f"""{doc_intro}
+### 🌱 Intuition First: Water Pipe Analogy
+Think of electricity like water flowing through a garden pipe:
+- **Voltage ($V$):** The water pressure pushing the water forward.
+- **Current ($I$):** The flow rate of water moving through the pipe.
+- **Resistance ($R$):** The narrowness or friction of the pipe holding water back.
+
+> **The Golden Law:** Double the pressure $\\to$ double the flow!
+$$V = I \\cdot R$$"""
+            elif mode == "realworld":
+                content = f"""{doc_intro}
+### 🌍 Real-World Engineering Applications
+1. **Smartphone Fast Chargers:** USB-C chargers increase voltage from 5V to 9V or 20V to deliver 65W of power with thinner cables without overheating.
+2. **Home Circuit Breakers:** When resistance drops to near zero in a short circuit, current $I = V/R$ spikes to hundreds of amps, triggering the magnetic fuse.
+3. **Audio Volume Knobs:** Potentiometers vary resistance to control speaker current output."""
+            elif mode == "exam":
+                content = f"""{doc_intro}
+### ✍️ Exam Model Answer (5 Marks)
+1. **Statement (1 Mark):** Electric current through a conductor is directly proportional to potential difference across it at constant temperature.
+2. **Formula & Graph (2 Marks):** $V = IR$. Draw straight line $V-I$ graph passing through origin whose slope is $R$.
+3. **Limitations (2 Marks):** Applies only to ohmic conductors at constant temperature; fails in semiconductors and diodes."""
+            else:
+                content = f"""{doc_intro}\n\n{key_label}\n{bullet_points}\n\n{raw_excerpt}\n\n$$V = I \\cdot R \\quad P = V \\cdot I = I^2 R = \\frac{{V^2}}{{R}}$$"""
+
+        # ==================== 4. GENERAL UPLOADED DOCUMENT ====================
+        else:
+            if mode == "simple":
+                content = f"""{doc_intro}
+### 🌱 Intuition First: Core Idea of {topic}
+Let's understand the central message of your study material without any intimidating jargon:
 
 {key_label}
 {bullet_points}
 
-### ∑ Algorithmic Formulation & Proof
+{excerpt_label}
+{raw_excerpt}"""
+
+            elif mode == "detailed":
+                content = f"""{doc_intro}
+{key_label}
+{bullet_points}
+
+{excerpt_label}
 {raw_excerpt}
 
-$$\\text{{Complexity: }} O(|\\Sigma| \\cdot |Q|^2) \\text{{ using the Table-Filling method, reducible to }} O(|\\Sigma| \\cdot |Q| \\log |Q|) \\text{{ via Hopcroft's Algorithm.}}$$"""
+### 🔍 Detailed Conceptual Breakdown
+- The uploaded material builds on foundational academic principles.
+- Reviewing each definition and causal relationship ensures complete comprehension for assessments."""
 
-        else:
-            content = f"""{doc_intro}
-
+            elif mode == "realworld":
+                content = f"""{doc_intro}
 {key_label}
 {bullet_points}
 
+### 🌍 Real-World Practical Implications of {topic}
+1. **Industry & Technological Applications:** Practical systems utilize these exact principles to optimize performance, eliminate bottlenecks, and ensure reliability.
+2. **Academic & Engineering Standards:** Mastering these theoretical models provides the framework required in professional technical workflows.
+
+{excerpt_label}
 {raw_excerpt}"""
+
+            elif mode == "technical":
+                content = f"""{doc_intro}
+{key_label}
+{bullet_points}
+
+### 📐 Formal Academic Specifications
+{raw_excerpt}"""
+
+            elif mode == "exam":
+                content = f"""{doc_intro}
+### ✍️ Exam-Ready Structured Model Answer Format
+
+#### 1. Core Statement & Definition (2 Marks)
+Formal definition of {topic} as detailed in your course materials.
+
+#### 2. Key Theoretical Concepts & Mechanisms (4 Marks)
+{bullet_points}
+
+#### 3. Summary & Practical Application (4 Marks)
+{raw_excerpt}"""
+
+            elif mode == "mathematical":
+                content = f"""{doc_intro}
+{key_label}
+{bullet_points}
+
+### ∑ Formulations & Analytical Relationships
+{raw_excerpt}"""
+
+            else:
+                content = f"""{doc_intro}\n\n{key_label}\n{bullet_points}\n\n{raw_excerpt}"""
 
         return {
             "title": title,

@@ -298,11 +298,13 @@ Search, Insertion, Deletion: Average O(log n), Worst O(n) in degenerate skewed t
         if clean_req and not re.search(r'(whatsapp|screenshot|img|pxl)', clean_req, re.IGNORECASE):
             topic_name = clean_req
         elif is_generic_name:
-            # Check if filename or request hints at SEPM / Engineering Research
-            if any(k in filename.lower() for k in ["00.24", "sepm", "research"]):
-                topic_name = "Types of Engineering Research (SEPM)"
-            elif any(k in filename.lower() for k in ["00.17", "dfa", "toc"]):
+            # Check if filename or request hints at specific subject
+            if any(k in filename.lower() for k in ["dfa", "automata", "toc", "myhill"]):
                 topic_name = "DFA Minimization (Table Filling Method)"
+            elif any(k in filename.lower() for k in ["ohm", "circuit", "resistor"]):
+                topic_name = "Ohm's Law & Circuit Analysis"
+            elif any(k in filename.lower() for k in ["photo", "bio", "cell", "plant"]):
+                topic_name = "Photosynthesis & Cellular Energy"
             else:
                 topic_name = "Types of Engineering Research (SEPM)"
         else:
@@ -437,10 +439,12 @@ $$f'(x) = \\lim_{{h \\to 0}} \\frac{{f(x+h) - f(x)}}{{h}}$$
         if title and title.strip() and not re.search(r'(whatsapp|screenshot|img|pxl)', title, re.IGNORECASE):
             doc_title = title.strip()
         elif is_generic:
-            if any(k in first_filename.lower() for k in ["00.24", "sepm", "research"]):
-                doc_title = "Types of Engineering Research (SEPM)"
-            elif any(k in first_filename.lower() for k in ["00.17", "dfa", "toc"]):
+            if any(k in first_filename.lower() for k in ["dfa", "automata", "toc", "myhill"]):
                 doc_title = "DFA Minimization (Table Filling Method)"
+            elif any(k in first_filename.lower() for k in ["ohm", "circuit", "resistor"]):
+                doc_title = "Ohm's Law & Circuit Analysis"
+            elif any(k in first_filename.lower() for k in ["photo", "bio", "cell", "plant"]):
+                doc_title = "Photosynthesis & Cellular Energy"
             else:
                 doc_title = "Types of Engineering Research (SEPM)"
         else:
@@ -478,7 +482,7 @@ $$f'(x) = \\lim_{{h \\to 0}} \\frac{{f(x+h) - f(x)}}{{h}}$$
                 page_topic = analysis.get("topic", doc_title)
                 chapters.append({
                     "chapter": f"Section {idx}: {page_topic}",
-                    "topics": [page_topic, f"{page_topic} State Table", f"{page_topic} Equivalence Classes"]
+                    "topics": [page_topic, f"{page_topic} - Core Principles", f"{page_topic} - Real-World & Exam Applications"]
                 })
 
         full_extracted_text = "\n\n".join(combined_text)
