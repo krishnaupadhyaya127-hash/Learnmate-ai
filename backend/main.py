@@ -304,6 +304,20 @@ def update_gemini_key(req: ApiKeyRequest):
     document_service.set_api_key(req.api_key)
     return {"status": "success", "geminiActive": ai_teaching_service.is_gemini_active()}
 
+# --- Download Pitch Deck PDF ---
+@app.get("/download-pitch-deck")
+@app.get("/api/pitch-deck/download")
+def download_pitch_deck():
+    pdf_path = Path(__file__).resolve().parent.parent / "Learnmate_AI_Pitch_Deck.pdf"
+    if pdf_path.exists():
+        return FileResponse(
+            pdf_path,
+            media_type="application/pdf",
+            filename="Learnmate_AI_Pitch_Deck.pdf",
+            headers={"Content-Disposition": "attachment; filename=Learnmate_AI_Pitch_Deck.pdf"}
+        )
+    raise HTTPException(status_code=404, detail="Pitch deck not found")
+
 # Static files mounting (serves compiled React frontend)
 FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 if FRONTEND_DIST.exists():
