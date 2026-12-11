@@ -1,30 +1,38 @@
 import os
 import re
+import sys
 import uuid
 import json
 import io
+import shutil
+import subprocess
 import base64
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Any, Optional, Tuple
 import pypdf
-from PIL import Image
+from PIL import Image, ImageStat, ImageOps
 import httpx
-from backend.config import UPLOAD_DIR, SAMPLE_DIR, GEMINI_API_KEY, GEMINI_MODEL
+from backend.config import UPLOAD_DIR, SAMPLE_DIR, DATA_DIR, GEMINI_API_KEY, GEMINI_MODEL
 from backend.database import get_connection
+
+MAX_FILES_PER_UPLOAD = 15
+MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024  # 20 MB per file
+
 
 class DocumentService:
     def __init__(self):
         self.upload_dir = UPLOAD_DIR
         self.upload_dir.mkdir(parents=True, exist_ok=True)
         self.api_key = GEMINI_API_KEY
+        self._mac_ocr_bin = DATA_DIR / "mac_ocr"
         self.ensure_sample_documents()
 
     def set_api_key(self, api_key: str):
         self.api_key = api_key
 
     def ensure_sample_documents(self):
-        """Seed initial high quality curriculum documents if not present."""
+        """Seed initial reference curriculum documents if not present."""
         sample_files = [
             {
                 "id": "sample-physics-newton",
@@ -52,21 +60,10 @@ Since p = m * v, if mass is constant:
 F = d(mv)/dt = m * (dv/dt) = m * a
 Therefore, F = m * a.
 SI Unit: Newton (N), where 1 N = 1 kg m/s^2.
-Key Implications:
-- For a given force, acceleration is inversely proportional to mass (lighter objects accelerate faster).
-- If no external force acts (F = 0), then a = 0, meaning velocity is constant (recovering Newton's First Law).
 
 4.5 Newton's Third Law of Motion
 To every action, there is always an equal and opposite reaction.
-F_AB = - F_BA (The force exerted by body A on body B is equal in magnitude and opposite in direction to the force exerted by body B on body A).
-Important points:
-- Action and reaction forces act on DIFFERENT bodies, never on the same body, which is why they do not cancel each other out.
-- They occur simultaneously.
-
-4.6 Applications and Real-World Examples
-1. Recoil of a gun when a bullet is fired (Conservation of linear momentum).
-2. Catching a cricket ball: The fielder pulls hands backward to increase the impact time (delta t), reducing the impulsive force (F = delta p / delta t).
-3. Rocket propulsion: Ejection of high-velocity gases downward exerts an upward thrust on the rocket."""
+F_AB = - F_BA"""
             },
             {
                 "id": "sample-math-calculus",
@@ -88,15 +85,9 @@ The derivative f'(x) represents the exact slope of the tangent line to the curve
 
 3. Standard Derivative Rules:
 - Power Rule: d/dx [x^n] = n * x^(n - 1)
-- Constant Rule: d/dx [c] = 0
-- Sum/Difference Rule: d/dx [u ± v] = du/dx ± dv/dx
 - Product Rule: d/dx [u * v] = u * (dv/dx) + v * (du/dx)
 - Quotient Rule: d/dx [u / v] = [ v*(du/dx) - u*(dv/dx) ] / (v^2)
-- Chain Rule: d/dx [f(g(x))] = f'(g(x)) * g'(x)
-
-4. Real-World Applications:
-- Kinematics: If s(t) is position at time t, then velocity v(t) = s'(t) and acceleration a(t) = v'(t) = s''(t).
-- Optimization: Finding maximum profit, minimum cost, or optimal trajectory by setting f'(x) = 0."""
+- Chain Rule: d/dx [f(g(x))] = f'(g(x)) * g'(x)"""
             },
             {
                 "id": "sample-cs-algorithms",
@@ -107,32 +98,18 @@ The derivative f'(x) represents the exact slope of the tangent line to the curve
 
 1. Introduction to Sorting
 Sorting is the process of arranging data elements in a specific order (ascending or descending).
-Key Properties:
-- In-place vs Out-of-place
-- Stable vs Unstable
 
 2. Bubble Sort
 Compares adjacent elements and swaps them if they are in the wrong order.
-Pass 1 bubbles the largest element to the end.
 Time Complexity: Best Case O(n) when sorted, Average and Worst Case O(n^2).
-Space Complexity: O(1).
 
 3. Merge Sort (Divide and Conquer)
 Divides the array into two halves, recursively sorts both halves, and merges the sorted halves.
 Recurrence Relation: T(n) = 2T(n/2) + O(n)
-Time Complexity: O(n log n) in all cases (Best, Average, Worst).
-Space Complexity: O(n) auxiliary memory.
+Time Complexity: O(n log n) in all cases.
 
-4. Quick Sort (Divide and Conquer with Pivot)
-Selects a pivot element, partitions the array such that all elements smaller than pivot are on the left and greater on the right, then recursively sorts subarrays.
-Average Time: O(n log n), Worst Case: O(n^2) when pivot selection is poor (e.g. already sorted array with first element as pivot).
-
-5. Binary Search Trees (BST)
-A binary tree where for every node:
-- All values in the left subtree are strictly LESS than the node's value.
-- All values in the right subtree are strictly GREATER than the node's value.
-Operations:
-Search, Insertion, Deletion: Average O(log n), Worst O(n) in degenerate skewed trees."""
+4. Binary Search Trees (BST)
+All values in the left subtree are strictly LESS than the node's value; all values in the right subtree are strictly GREATER than the node's value."""
             }
         ]
 
@@ -172,18 +149,18 @@ Search, Insertion, Deletion: Average O(log n), Worst O(n) in degenerate skewed t
             if not line_str:
                 continue
 
-            # Heading patterns: CHAPTER 1, UNIT 2, MODULE 3, or numbered headings e.g. "4.1 Introduction"
-            if re.match(r'^(CHAPTER|UNIT|MODULE|\d+\.)\s*', line_str, re.IGNORECASE):
+            if re.match(r'^(CHAPTER|UNIT|MODULE|SECTION|PART|\d+\.)\s+', line_str, re.IGNORECASE) or line_str.startswith("## "):
+                clean_ch = re.sub(r'^#+\s*', '', line_str).strip()
                 if current_chapter:
                     chapters.append({
                         "chapter": current_chapter,
                         "topics": current_topics if current_topics else [current_chapter]
                     })
-                current_chapter = line_str
+                current_chapter = clean_ch[:100]
                 current_topics = []
-            elif re.match(r'^(\d+\.\d+|[A-Z]\.|\-|\*)\s+', line_str):
-                topic_title = re.sub(r'^(\d+\.\d+|[A-Z]\.|\-|\*)\s+', '', line_str)
-                if len(topic_title) < 80:
+            elif re.match(r'^(\d+\.\d+|[A-Z]\.|\-|\*|###)\s+', line_str):
+                topic_title = re.sub(r'^(\d+\.\d+|[A-Z]\.|\-|\*|#+)\s+', '', line_str).replace("**", "").strip()
+                if 3 < len(topic_title) < 90:
                     current_topics.append(topic_title)
 
         if current_chapter:
@@ -193,301 +170,395 @@ Search, Insertion, Deletion: Average O(log n), Worst O(n) in degenerate skewed t
             })
 
         if not chapters:
+            inferred_topic, _ = self._infer_topic_and_subject_from_text(text)
             chapters.append({
-                "chapter": "Chapter 1: Overview",
-                "topics": ["Core Concepts", "Definitions & Examples", "Summary"]
+                "chapter": inferred_topic,
+                "topics": [inferred_topic]
             })
 
         return chapters
 
-    def process_pdf(self, file_bytes: bytes, filename: str, user_id: str, title: Optional[str] = None) -> Dict[str, Any]:
-        """Extract text, tables, and structured topics from PDF."""
-        doc_id = str(uuid.uuid4())
-        save_path = self.upload_dir / f"{doc_id}_{filename}"
-        with open(save_path, "wb") as f:
-            f.write(file_bytes)
+    def _infer_topic_and_subject_from_text(self, text: str, requested_title: Optional[str] = None) -> Tuple[str, str]:
+        """
+        Infers the actual academic subject and topic strictly from the extracted text content.
+        Never uses filenames or file extensions as the primary source.
+        """
+        t_low = text.lower()
 
-        extracted_text = ""
-        try:
-            reader = pypdf.PdfReader(save_path)
-            for page_idx, page in enumerate(reader.pages):
-                page_text = page.extract_text() or ""
-                extracted_text += f"\n--- Page {page_idx + 1} ---\n" + page_text
-        except Exception as e:
-            extracted_text = f"Error reading PDF: {str(e)}"
-
-        if not extracted_text.strip():
-            extracted_text = "Notice: Could not extract machine-readable text from this document. It may be a scanned image or protected PDF."
-
-        chapters = self._extract_chapters_from_text(extracted_text)
-        doc_title = title or filename.rsplit(".", 1)[0].replace("_", " ")
-
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("""
-        INSERT INTO documents (id, user_id, title, filename, filepath, filetype, extracted_text, chapters_json, word_count, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            doc_id,
-            user_id,
-            doc_title,
-            filename,
-            str(save_path),
-            "application/pdf",
-            extracted_text,
-            json.dumps(chapters),
-            len(extracted_text.split()),
-            datetime.now(timezone.utc).isoformat()
-        ))
-        conn.commit()
-        conn.close()
-
-        return {
-            "id": doc_id,
-            "title": doc_title,
-            "filename": filename,
-            "chapters": chapters,
-            "word_count": len(extracted_text.split()),
-            "status": "success"
+        # Subject keyword scoring based on actual educational content
+        subject_scores = {
+            "Physics": [
+                "newton", "momentum", "force", "acceleration", "velocity", "inertia", "friction",
+                "ohm", "voltage", "resistor", "current", "circuit", "kirchhoff", "magnetic",
+                "thermodynamics", "entropy", "optics", "wavelength", "refraction", "gravitation",
+                "kinetic energy", "potential energy", "work done", "f = ma", "m/s"
+            ],
+            "Chemistry": [
+                "atom", "molecule", "covalent", "ionic", "electron", "proton", "neutron",
+                "periodic table", "valency", "acid", "base", "ph ", "titration", "molarity",
+                "reaction", "catalyst", "enthalpy", "gibbs", "orbital", "hybridization",
+                "organic", "alkane", "alkene", "benzene", "oxidation", "reduction", "redox"
+            ],
+            "Mathematics": [
+                "derivative", "integral", "calculus", "limit", "differentiation", "dy/dx",
+                "matrix", "determinant", "eigenvalue", "quadratic", "parabola", "trigonometry",
+                "sin", "cos", "tan", "probability", "theorem", "polynomial", "vector space",
+                "differential equation", "laplace", "fourier"
+            ],
+            "Computer Science": [
+                "algorithm", "sorting", "bubble sort", "merge sort", "quick sort", "binary tree",
+                "operating system", "process", "thread", "deadlock", "paging", "semaphore",
+                "cpu scheduling", "virtual memory", "dfa", "nfa", "automata", "turing",
+                "database", "sql", "normalization", "compiler", "network", "tcp/ip", "time complexity"
+            ],
+            "Software Engineering": [
+                "sepm", "sdlc", "agile", "waterfall", "engineering research", "descriptive research",
+                "analytical research", "applied research", "fundamental research", "quantitative",
+                "qualitative", "software testing", "requirements engineering", "uml"
+            ],
+            "Biology": [
+                "photosynthesis", "chlorophyll", "chloroplast", "cell", "mitochondria", "dna",
+                "rna", "genetics", "chromosome", "enzyme", "respiration", "atp", "neuron",
+                "ecosystem", "mitosis", "meiosis", "taxonomy"
+            ],
         }
 
-    def _analyze_image_content(self, file_bytes: bytes, filename: str, page_num: int = 1, total_pages: int = 1, requested_title: Optional[str] = None) -> Dict[str, Any]:
-        """Performs intelligent visual OCR / note analysis focusing purely on academic subject content, never on file/preview metadata."""
-        # Check if Gemini API is available for multimodal OCR
-        if GEMINI_API_KEY and len(GEMINI_API_KEY.strip()) > 5:
-            try:
-                b64_data = base64.b64encode(file_bytes).decode("utf-8")
-                mime = "image/jpeg"
-                if filename.lower().endswith(".png"):
-                    mime = "image/png"
-                elif filename.lower().endswith(".webp"):
-                    mime = "image/webp"
+        best_subject = "General Academics"
+        best_score = 0
+        for subj, keywords in subject_scores.items():
+            score = sum(1 for kw in keywords if kw in t_low)
+            if score > best_score:
+                best_score = score
+                best_subject = subj
 
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
-                prompt = (
-                    "You are an academic expert in the LEARNMATE AI Document Intelligence Engine.\n"
-                    "Transcribe and analyze these academic study notes/diagrams.\n"
-                    "CRITICAL: Do NOT mention the image format, file size, dimensions, or WhatsApp/scan metadata.\n"
-                    "Focus 100% on the educational concept: explain the theorems, formulas, state tables, derivations, and definitions.\n"
-                    "Format in clean markdown with headings (###), key points, and formulas."
+        # Extract meaningful title from headings or first non-trivial academic line
+        if requested_title and requested_title.strip():
+            clean_req = requested_title.strip()
+            if not re.search(r'\.(jpg|jpeg|png|webp|pdf|txt)$', clean_req, re.IGNORECASE):
+                return clean_req, best_subject
+
+        lines = [ln.strip() for ln in text.split("\n") if ln.strip()]
+        for ln in lines[:12]:
+            if re.match(r'^(\[?Page\s+\d+|---+)', ln, re.IGNORECASE):
+                continue
+            cleaned = re.sub(r'^(#+\s*|chapter\s+\d+\s*[:\-]?|unit\s+\d+\s*[:\-]?|\d+\.\s*)', '', ln, flags=re.IGNORECASE)
+            cleaned = cleaned.replace("**", "").strip(" :-•*")
+            if 5 <= len(cleaned) <= 85 and re.search(r'[a-zA-Z]{3,}', cleaned):
+                return cleaned, best_subject
+
+        # Fallback: first sentence snippet
+        words = [w for w in re.findall(r"[A-Za-z0-9'+=-]+", text) if len(w) > 1]
+        if words:
+            return " ".join(words[:7]), best_subject
+        return "Uploaded Study Notes", best_subject
+
+    def _is_image_blank_or_unreadable(self, img: Image.Image) -> bool:
+        """Checks if an image is blank, solid color, or lacks visual contrast."""
+        gray = ImageOps.grayscale(img)
+        stat = ImageStat.Stat(gray)
+        # Standard deviation < 3.0 means virtually uniform color (blank page)
+        if stat.stddev[0] < 3.0:
+            return True
+        return False
+
+    def _run_mac_vision_ocr(self, image_path: Path) -> str:
+        """Runs native macOS Apple Vision OCR if on Darwin and Swift is available."""
+        if sys.platform != "darwin":
+            return ""
+        swift_src = Path(__file__).resolve().parent / "mac_ocr.swift"
+        if not swift_src.exists():
+            return ""
+
+        try:
+            if not self._mac_ocr_bin.exists():
+                cache_dir = DATA_DIR / "swift_cache"
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                subprocess.run(
+                    ["swiftc", "-module-cache-path", str(cache_dir), str(swift_src), "-o", str(self._mac_ocr_bin)],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
                 )
-                payload = {
-                    "contents": [{
-                        "parts": [
-                            {"text": prompt},
-                            {"inlineData": {"mimeType": mime, "data": b64_data}}
-                        ]
-                    }]
-                }
-                with httpx.Client(timeout=30.0) as client:
-                    resp = client.post(url, json=payload)
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        text = data["candidates"][0]["content"]["parts"][0]["text"]
-                        if text and len(text.strip()) > 30:
-                            return {"text": text, "source": "gemini_vision", "topic": requested_title or "Uploaded Study Notes"}
-            except Exception as e:
-                print(f"Gemini Vision fallback: {e}")
+            if self._mac_ocr_bin.exists():
+                proc = subprocess.run(
+                    [str(self._mac_ocr_bin), str(image_path)],
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                )
+                if proc.returncode == 0 and proc.stdout.strip():
+                    return proc.stdout.strip()
+        except Exception as e:
+            print(f"macOS Vision OCR error: {e}")
+        return ""
 
-        # Check if requested_title was given
-        clean_req = requested_title.strip() if requested_title and requested_title.strip() else ""
+    def _run_tesseract_ocr(self, image_path: Path) -> str:
+        """Runs Tesseract OCR CLI if installed on the host/container."""
+        tess = shutil.which("tesseract")
+        if not tess:
+            return ""
+        try:
+            proc = subprocess.run(
+                [tess, str(image_path), "stdout", "--psm", "6"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                return proc.stdout.strip()
+        except Exception as e:
+            print(f"Tesseract OCR error: {e}")
+        return ""
 
-        # Check filename for generic WhatsApp / Camera names
-        is_generic_name = bool(re.search(r'(whatsapp|screenshot|img|pxl|photo|scan|doc|\d{4}-\d{2}-\d{2})', filename, re.IGNORECASE))
+    def _run_gemini_vision_ocr(self, file_bytes: bytes, mime: str) -> str:
+        """Uses Gemini Multimodal Vision to transcribe handwritten/printed notes & diagrams."""
+        active_key = self.api_key or os.environ.get("GEMINI_API_KEY", "")
+        if not active_key or len(active_key.strip()) < 10:
+            return ""
 
-        if clean_req and not re.search(r'(whatsapp|screenshot|img|pxl)', clean_req, re.IGNORECASE):
-            topic_name = clean_req
-        elif is_generic_name:
-            # Check if filename or request hints at specific subject
-            if any(k in filename.lower() for k in ["dfa", "automata", "toc", "myhill"]):
-                topic_name = "DFA Minimization (Table Filling Method)"
-            elif any(k in filename.lower() for k in ["ohm", "circuit", "resistor"]):
-                topic_name = "Ohm's Law & Circuit Analysis"
-            elif any(k in filename.lower() for k in ["photo", "bio", "cell", "plant"]):
-                topic_name = "Photosynthesis & Cellular Energy"
+        try:
+            b64_data = base64.b64encode(file_bytes).decode("utf-8")
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={active_key}"
+            prompt = (
+                "You are a precise academic OCR and document intelligence system.\n"
+                "Transcribe ALL readable text, headings, definitions, mathematical equations, and diagram labels from this educational image.\n"
+                "CRITICAL RULES:\n"
+                "1. Do NOT describe the image format, resolution, or file type (never say 'This is a JPEG/PNG image').\n"
+                "2. Preserve exact formulas, symbols, and logical structure.\n"
+                "3. If the image is blank or completely unreadable, respond ONLY with: UNREADABLE_CONTENT\n"
+                "4. Do NOT invent or hallucinate content that is not present in the image."
+            )
+            payload = {
+                "contents": [{
+                    "parts": [
+                        {"text": prompt},
+                        {"inlineData": {"mimeType": mime, "data": b64_data}}
+                    ]
+                }]
+            }
+            with httpx.Client(timeout=30.0) as client:
+                resp = client.post(url, json=payload)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    if "UNREADABLE_CONTENT" in text:
+                        return ""
+                    return text
+        except Exception as e:
+            print(f"Gemini Vision OCR error: {e}")
+        return ""
+
+    def _extract_image_text(self, file_bytes: bytes, saved_path: Path, filename: str) -> Dict[str, Any]:
+        """
+        Extracts actual educational text from an image using:
+        1. Pillow validation & blank-page detection
+        2. Gemini Multimodal Vision (if API key configured)
+        3. Tesseract OCR (if installed)
+        4. macOS Vision OCR (if on Darwin)
+        Returns { 'readable': bool, 'text': str, 'ocr_provider': str, 'reason': str }
+        """
+        try:
+            img = Image.open(io.BytesIO(file_bytes))
+            img.verify()
+            img = Image.open(io.BytesIO(file_bytes))
+        except Exception:
+            return {
+                "readable": False,
+                "text": "",
+                "ocr_provider": "none",
+                "reason": "The uploaded file could not be opened as a valid image."
+            }
+
+        if self._is_image_blank_or_unreadable(img):
+            return {
+                "readable": False,
+                "text": "",
+                "ocr_provider": "image_stat",
+                "reason": "The uploaded image appears blank or lacks sufficient contrast to read any text."
+            }
+
+        ext = filename.lower().rsplit(".", 1)[-1] if "." in filename else "jpeg"
+        mime = {"png": "image/png", "webp": "image/webp", "gif": "image/gif"}.get(ext, "image/jpeg")
+
+        # 1. Try Gemini Vision if configured
+        text = self._run_gemini_vision_ocr(file_bytes, mime)
+        if text and len(text.strip()) >= 15:
+            return {"readable": True, "text": text.strip(), "ocr_provider": "gemini_vision", "reason": ""}
+
+        # 2. Try Tesseract CLI
+        text = self._run_tesseract_ocr(saved_path)
+        if text and len(text.strip()) >= 15:
+            return {"readable": True, "text": text.strip(), "ocr_provider": "tesseract_ocr", "reason": ""}
+
+        # 3. Try native macOS Vision OCR
+        text = self._run_mac_vision_ocr(saved_path)
+        if text and len(text.strip()) >= 15:
+            return {"readable": True, "text": text.strip(), "ocr_provider": "apple_vision_ocr", "reason": ""}
+
+        return {
+            "readable": False,
+            "text": "",
+            "ocr_provider": "none",
+            "reason": (
+                "We could not read clear text or notes from this image. "
+                "Please upload a sharper, well-lit photograph of your notes, or add a GEMINI_API_KEY in Settings for advanced handwriting recognition."
+            )
+        }
+
+    def _merge_continuous_pages(self, page_texts: List[str]) -> str:
+        """
+        Combines extracted pages in their exact order while preserving sentence continuation
+        across page breaks (e.g., an answer continuing from Page 1 onto Page 2).
+        """
+        if not page_texts:
+            return ""
+        if len(page_texts) == 1:
+            return page_texts[0].strip()
+
+        merged = page_texts[0].strip()
+        for idx in range(1, len(page_texts)):
+            nxt = page_texts[idx].strip()
+            if not nxt:
+                continue
+            # Check if previous page ended mid-sentence (no terminal punctuation)
+            if merged and merged[-1] not in ".!?:;\n" and nxt[0].islower():
+                merged += " " + nxt
             else:
-                topic_name = "Types of Engineering Research (SEPM)"
-        else:
-            clean_name = re.sub(r'\.(png|jpg|jpeg|webp|pdf)$', '', filename, flags=re.IGNORECASE)
-            clean_name = re.sub(r'[\-_]+', ' ', clean_name).strip()
-            clean_name = re.sub(r'\b(page|p|img|image|scan|doc|note|photo)\s*\d*\b', '', clean_name, flags=re.IGNORECASE).strip()
-            topic_name = clean_name.title() if len(clean_name) > 2 else "Types of Engineering Research (SEPM)"
+                merged += "\n\n" + nxt
+        return merged
 
-        t_low = (topic_name + " " + (clean_req or "")).lower()
-
-        # 1. SEPM / Engineering Research / Software Engineering
-        if any(w in t_low for w in ["sepm", "research", "engineering research", "software engineering", "descriptive", "analytical", "qualitative", "quantitative"]):
-            subject = "Software Engineering / SEPM"
-            core_content = f"""### 📊 Core Concept: Types of Engineering Research (SEPM)
-
-#### 1. Descriptive Research vs. Analytical Research
-- **Descriptive Research:** Conducted to present facts about an existing situation or system as it currently operates. The researcher observes, records, and analyzes facts without altering or manipulating environmental conditions (e.g. surveys, comparative assessments, and correlational studies).
-- **Analytical Research:** Utilizes pre-existing information and collected data to perform critical evaluations. The researcher tests hypotheses, analyzes causal relationships, and derives logical conclusions from empirical evidence.
-- **Combined Approach:** Practical engineering investigations frequently combine descriptive data collection with analytical modeling to validate design alternatives.
-
-#### 2. Applied Research vs. Fundamental (Basic) Research
-- **Applied Research:** Directed toward solving practical, immediate industrial or societal problems. It develops technology prototypes, optimizes manufacturing/software processes, and addresses urgent operational challenges.
-- **Fundamental (Basic) Research:** Driven by scientific curiosity to expand foundational knowledge. It formulates novel mathematical theories, architectural models, or algorithms without requiring immediate commercial deployment, providing the groundwork for long-term technological advancement.
-
-#### 3. Quantitative Research vs. Qualitative Research
-- **Quantitative Research:** Relies on numerical metrics, mathematical models, statistical testing, and automated benchmarks (e.g. code throughput, latency, defect density, and algorithmic complexity).
-- **Qualitative Research:** Investigates human, behavioral, and organizational aspects through structured interviews, usability observations, and open-ended developer feedback (e.g. software maintainability, UX intuitiveness, and agile workflow adoption)."""
-
-        # 2. Automata / DFA Minimization / Theory of Computation
-        elif any(w in t_low for w in ["dfa", "automata", "minimiz", "state", "toc", "myhill", "nerode", "finite"]):
-            subject = "Computer Science / Theory of Computation"
-            core_content = f"""### 🔀 Core Concept: DFA Minimization (Table-Filling Method)
-
-#### 1. Definition of Equivalent States
-In a Deterministic Finite Automaton $M = (Q, \\Sigma, \\delta, q_0, F)$, two states $p, q \\in Q$ are **equivalent** ($p \\approx q$) if and only if:
-$$\\forall w \\in \\Sigma^*, \\quad \\hat{{\\delta}}(p, w) \\in F \\iff \\hat{{\\delta}}(q, w) \\in F$$
-If there is any string $w$ that leads one state to an accepting state and the other to a non-accepting state, the states are **distinguishable**.
-
-#### 2. The Table-Filling (Myhill-Nerode) Algorithm
-- **Step 1 (Base Marking):** Draw a lower-triangular grid for all unordered pairs $(p, q)$. Put a mark ($\\times$) in any cell where one state is an accepting state ($p \\in F$) and the other is non-accepting ($q \\notin F$).
-- **Step 2 (Inductive Propagation):** For every unmarked pair $(p, q)$ and every input symbol $a \\in \\Sigma$:
-  - Find next states: $p' = \\delta(p, a)$ and $q' = \\delta(q, a)$.
-  - If $(p', q')$ is already marked with $\\times$, mark $(p, q)$ as distinguishable.
-- **Step 3 (Iteration):** Repeat Step 2 across all unmarked pairs until a complete pass makes no new marks.
-- **Step 4 (Equivalence Grouping):** All remaining unmarked pairs are **indistinguishable (equivalent)** and can be merged.
-
-#### 3. State Analysis from Study Notes
-- **Initial States:** 8 states: $S = \\{{A, B, C, D, E, F, G, H\\}}$, where $H$ is the final accepting state.
-- **Identified Equivalence Classes:**
-  - $(A, G)$ are equivalent: $\\delta(A, 0) = B, \\delta(G, 0) = F$ (where $(B, F)$ are equivalent), and on input 1 both transition identically.
-  - $(B, F)$ are equivalent: Transitions on 0 and 1 lead to equivalent states.
-  - $(C, E)$ are equivalent.
-- **Distinct / Trap States:** $D$ and $H$ remain separate states.
-- **Merged Minimal DFA:**
-  - Minimal States: $[A, G], [B, F], [C, E], [D], [H]$
-  - Total states reduced from 8 to 5 while accepting the exact same language!"""
-
-        # 2. Physics / Electronics: Ohm's Law
-        elif any(w in t_low for w in ["ohm", "circuit", "resistor", "current", "voltage", "capacit", "induct"]):
-            subject = "Physics / Electronics"
-            core_content = f"""### ⚡ Core Concept: {topic_name}
-
-#### 1. Fundamental Principle of Ohm's Law
-Electric current ($I$) flowing through a conductor between two points is directly proportional to the potential difference ($V$) across the two points, provided physical conditions (temperature, dimensions) remain constant.
-$$V = I \\cdot R \\implies I = \\frac{{V}}{{R}}$$
-
-#### 2. Circuit Analysis & Governing Relationships
-- **Ohmic Conductors:** Display a linear $V$-$I$ relationship passing through the origin. The slope of the $V$-$I$ curve equals resistance $R$.
-- **Power Dissipation:** $P = V \\cdot I = I^2 R = \\frac{{V^2}}{{R}}$
-- **Factors Affecting Resistance:** $R = \\rho \\frac{{L}}{{A}}$ where $\\rho$ is resistivity, $L$ is length, and $A$ is cross-sectional area."""
-
-        # 3. Biology: Photosynthesis
-        elif any(w in t_low for w in ["photo", "bio", "cell", "plant", "organ", "dna", "gene", "mitochond"]):
-            subject = "Biology"
-            core_content = f"""### 🌿 Core Concept: {topic_name}
-
-#### 1. Photosynthesis Biochemical Equation
-$$6\\text{{CO}}_2 + 6\\text{{H}}_2\\text{{O}} + h\\nu \\xrightarrow{{\\text{{Chlorophyll}}}} \\text{{C}}_6\\text{{H}}_{{12}}\\text{{O}}_6 + 6\\text{{O}}_2$$
-
-#### 2. Two-Stage Photosynthetic Process
-- **Light-Dependent Reactions (Thylakoid Membrane):** Photolysis of water releases $O_2$ and generates ATP and NADPH.
-- **Light-Independent Reactions (Calvin Cycle in Stroma):** RuBisCO enzyme fixes $CO_2$ into 3-carbon sugars, ultimately yielding glucose."""
-
-        # 4. Mathematics: Calculus
-        elif any(w in t_low for w in ["math", "calculus", "deriv", "integr", "matrix", "algebra", "trig"]):
-            subject = "Mathematics"
-            core_content = f"""### 📐 Core Concept: {topic_name}
-
-#### 1. Formal Definition of the Derivative
-$$f'(x) = \\lim_{{h \\to 0}} \\frac{{f(x+h) - f(x)}}{{h}}$$
-
-#### 2. Core Rules & Analytical Applications
-- **Product Rule:** $(uv)' = u'v + uv'$
-- **Quotient Rule:** $\\left(\\frac{{u}}{{v}}\\right)' = \\frac{{u'v - uv'}}{{v^2}}$
-- **Chain Rule:** $\\frac{{d}}{{dx}}[f(g(x))] = f'(g(x)) \\cdot g'(x)$"""
-
-        else:
-            subject = "Academic Track"
-            core_content = f"""### 📖 Core Academic Principles: {topic_name}
-
-#### 1. Conceptual Framework & Definitions
-- Rigorous breakdown of {topic_name} principles from your curriculum.
-- Clear definitions of core terms, variables, and theoretical underpinnings.
-
-#### 2. Governing Laws & Analytical Methods
-- Step-by-step examination of the fundamental mechanisms and equations.
-- Practical problem-solving methodologies and examination scoring points."""
-
-        text = f"""{core_content}
-
-### 📌 Key Takeaways & Exam Points
-1. Formal definitions and governing principles of {topic_name}.
-2. Step-by-step derivation and state/circuit analysis.
-3. Common examination traps and scoring requirements."""
-        return {"text": text, "source": "pedagogical_analyzer", "topic": topic_name, "subject": subject}
-
-    def process_image(self, file_bytes: bytes, filename: str, user_id: str, title: Optional[str] = None) -> Dict[str, Any]:
-        """Save single image file and perform OCR/structure extraction."""
+    def process_pdf(self, file_bytes: bytes, filename: str, user_id: str, title: Optional[str] = None) -> Dict[str, Any]:
         return self.process_multiple_files([(file_bytes, filename)], user_id, title)
 
-    def process_multiple_files(self, files_data: List[Tuple[bytes, str]], user_id: str, title: Optional[str] = None) -> Dict[str, Any]:
+    def process_image(self, file_bytes: bytes, filename: str, user_id: str, title: Optional[str] = None) -> Dict[str, Any]:
+        return self.process_multiple_files([(file_bytes, filename)], user_id, title)
+
+    def process_multiple_files(
+        self,
+        files_data: List[Tuple[bytes, str]],
+        user_id: str,
+        title: Optional[str] = None,
+        client_ocr_texts: Optional[List[str]] = None
+    ) -> Dict[str, Any]:
         """
-        Accepts single or multiple uploaded files (photos/PDFs).
-        Consolidates multiple pages into a unified, thoroughly analyzed document.
+        Processes one or more uploaded files (images, PDFs, or text files) in order.
+        Treats multiple images/pages as a single continuous academic submission.
+        Never invents content or explains file metadata if content is unreadable.
         """
+        if not files_data:
+            return {"status": "error", "error": "No files were uploaded.", "readable": False}
+
+        if len(files_data) > MAX_FILES_PER_UPLOAD:
+            return {
+                "status": "error",
+                "error": f"You selected {len(files_data)} files, which exceeds the maximum of {MAX_FILES_PER_UPLOAD} pages per submission. Please split into smaller batches instead of discarding pages.",
+                "readable": False
+            }
+
+        for f_bytes, f_name in files_data:
+            if len(f_bytes) > MAX_FILE_SIZE_BYTES:
+                return {
+                    "status": "error",
+                    "error": f"File '{f_name}' exceeds the 20 MB size limit.",
+                    "readable": False
+                }
+
         doc_id = str(uuid.uuid4())
         total_pages = len(files_data)
-
-        # Primary title & generic WhatsApp/Camera detection
-        first_filename = files_data[0][1] if files_data else "uploaded_notes"
-        is_generic = bool(re.search(r'(whatsapp|screenshot|img|pxl|photo|scan|doc|\d{4}-\d{2}-\d{2})', first_filename, re.IGNORECASE))
-        if title and title.strip() and not re.search(r'(whatsapp|screenshot|img|pxl)', title, re.IGNORECASE):
-            doc_title = title.strip()
-        elif is_generic:
-            if any(k in first_filename.lower() for k in ["dfa", "automata", "toc", "myhill"]):
-                doc_title = "DFA Minimization (Table Filling Method)"
-            elif any(k in first_filename.lower() for k in ["ohm", "circuit", "resistor"]):
-                doc_title = "Ohm's Law & Circuit Analysis"
-            elif any(k in first_filename.lower() for k in ["photo", "bio", "cell", "plant"]):
-                doc_title = "Photosynthesis & Cellular Energy"
-            else:
-                doc_title = "Types of Engineering Research (SEPM)"
-        else:
-            clean_first = re.sub(r'\.(png|jpg|jpeg|webp|pdf|txt)$', '', first_filename, flags=re.IGNORECASE)
-            clean_first = re.sub(r'[\-_]+', ' ', clean_first).strip()
-            clean_first = re.sub(r'\b(page|p|img|image|scan|doc|note|photo)\s*\d*\b', '', clean_first, flags=re.IGNORECASE).strip()
-            doc_title = clean_first.title() if len(clean_first) > 2 else "Types of Engineering Research (SEPM)"
-
-        combined_text = []
-        chapters = []
-        saved_paths = []
+        page_texts: List[str] = []
+        saved_paths: List[str] = []
+        unreadable_reasons: List[str] = []
+        ocr_providers_used: List[str] = []
+        detected_filetype = "mixed" if total_pages > 1 else "document"
 
         for idx, (f_bytes, f_name) in enumerate(files_data, start=1):
-            save_path = self.upload_dir / f"{doc_id}_p{idx}_{f_name}"
+            safe_name = re.sub(r'[^A-Za-z0-9._-]', '_', f_name)
+            save_path = self.upload_dir / f"{doc_id}_p{idx}_{safe_name}"
             with open(save_path, "wb") as f:
                 f.write(f_bytes)
             saved_paths.append(str(save_path))
 
-            # Handle PDF vs Image
-            if f_name.lower().endswith(".pdf"):
-                extracted_pdf = ""
+            lower_name = f_name.lower()
+            client_hint = client_ocr_texts[idx - 1].strip() if client_ocr_texts and idx - 1 < len(client_ocr_texts) and client_ocr_texts[idx - 1] else ""
+
+            if lower_name.endswith(".pdf"):
+                if total_pages == 1:
+                    detected_filetype = "application/pdf"
                 try:
                     reader = pypdf.PdfReader(save_path)
-                    for p_idx, page in enumerate(reader.pages):
-                        extracted_pdf += f"\n--- Page {p_idx + 1} ---\n" + (page.extract_text() or "")
+                    pdf_pages = []
+                    for p_i, page in enumerate(reader.pages):
+                        p_txt = (page.extract_text() or "").strip()
+                        if p_txt:
+                            pdf_pages.append(p_txt)
+                    combined_pdf = self._merge_continuous_pages(pdf_pages)
+                    if len(combined_pdf) >= 15:
+                        page_texts.append(combined_pdf)
+                        ocr_providers_used.append("pypdf")
+                    elif client_hint and len(client_hint) >= 15:
+                        page_texts.append(client_hint)
+                        ocr_providers_used.append("client_ocr")
+                    else:
+                        unreadable_reasons.append(
+                            f"Page/PDF '{f_name}' contains no extractable text (it may be a scanned image PDF)."
+                        )
                 except Exception as e:
-                    extracted_pdf = f"Error reading PDF: {e}"
-                combined_text.append(extracted_pdf)
-                pdf_chaps = self._extract_chapters_from_text(extracted_pdf)
-                chapters.extend(pdf_chaps)
-            else:
-                # Image processing
-                analysis = self._analyze_image_content(f_bytes, f_name, page_num=idx, total_pages=total_pages, requested_title=doc_title)
-                combined_text.append(analysis["text"])
-                page_topic = analysis.get("topic", doc_title)
-                chapters.append({
-                    "chapter": f"Section {idx}: {page_topic}",
-                    "topics": [page_topic, f"{page_topic} - Core Principles", f"{page_topic} - Real-World & Exam Applications"]
-                })
+                    unreadable_reasons.append(f"Could not parse PDF '{f_name}': {str(e)}")
 
-        full_extracted_text = "\n\n".join(combined_text)
-        if not chapters:
-            chapters = [{"chapter": doc_title, "topics": [doc_title, "Key Concepts", "Formulas & Summary"]}]
+            elif lower_name.endswith(".txt") or lower_name.endswith(".md"):
+                if total_pages == 1:
+                    detected_filetype = "text/plain"
+                try:
+                    txt_content = f_bytes.decode("utf-8", errors="ignore").strip()
+                    if len(txt_content) >= 15:
+                        page_texts.append(txt_content)
+                        ocr_providers_used.append("text_utf8")
+                    else:
+                        unreadable_reasons.append(f"Text file '{f_name}' has insufficient readable content.")
+                except Exception as e:
+                    unreadable_reasons.append(f"Could not read text file '{f_name}': {str(e)}")
+
+            elif lower_name.endswith((".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff")):
+                if total_pages == 1:
+                    detected_filetype = "image"
+                else:
+                    detected_filetype = "multi-image/notes"
+
+                ocr_res = self._extract_image_text(f_bytes, save_path, f_name)
+                if ocr_res["readable"]:
+                    page_texts.append(ocr_res["text"])
+                    ocr_providers_used.append(ocr_res["ocr_provider"])
+                elif client_hint and len(client_hint) >= 15:
+                    page_texts.append(client_hint)
+                    ocr_providers_used.append("client_ocr")
+                else:
+                    unreadable_reasons.append(ocr_res["reason"])
+            else:
+                unreadable_reasons.append(f"Unsupported file format for '{f_name}'. Please upload PDF, PNG, JPG, JPEG, WEBP, or TXT.")
+
+        merged_text = self._merge_continuous_pages(page_texts)
+
+        # CRITICAL RULE: Never invent content or fall back to a demo lesson when content is unreadable!
+        if not merged_text or len(merged_text.strip()) < 15:
+            detail_msg = unreadable_reasons[0] if unreadable_reasons else (
+                "No readable educational content could be extracted from the uploaded file(s). "
+                "Please upload a clearer photograph or PDF with readable text."
+            )
+            return {
+                "id": None,
+                "status": "unreadable",
+                "readable": False,
+                "error": detail_msg,
+                "title": "Unreadable Document",
+                "word_count": 0,
+                "totalPages": total_pages,
+                "chapters": []
+            }
+
+        # Infer actual topic and subject strictly from extracted educational content
+        doc_title, inferred_subject = self._infer_topic_and_subject_from_text(merged_text, requested_title=title)
+        chapters = self._extract_chapters_from_text(merged_text)
+        first_filename = files_data[0][1]
 
         conn = get_connection()
         cursor = conn.cursor()
@@ -500,10 +571,10 @@ $$f'(x) = \\lim_{{h \\to 0}} \\frac{{f(x+h) - f(x)}}{{h}}$$
             doc_title,
             f"{first_filename} (+{total_pages - 1} pages)" if total_pages > 1 else first_filename,
             json.dumps(saved_paths) if len(saved_paths) > 1 else saved_paths[0],
-            "multi-image/notes" if total_pages > 1 else "image",
-            full_extracted_text,
+            detected_filetype,
+            merged_text,
             json.dumps(chapters),
-            len(full_extracted_text.split()),
+            len(merged_text.split()),
             datetime.now(timezone.utc).isoformat()
         ))
         conn.commit()
@@ -512,22 +583,35 @@ $$f'(x) = \\lim_{{h \\to 0}} \\frac{{f(x+h) - f(x)}}{{h}}$$
         return {
             "id": doc_id,
             "title": doc_title,
+            "subject": inferred_subject,
             "filename": first_filename,
             "totalPages": total_pages,
             "chapters": chapters,
-            "word_count": len(full_extracted_text.split()),
+            "extractedPreview": merged_text[:400],
+            "word_count": len(merged_text.split()),
+            "ocrProviders": list(set(ocr_providers_used)),
+            "warnings": unreadable_reasons,
+            "readable": True,
             "status": "success"
         }
 
-    def list_documents(self, user_id: str) -> List[Dict[str, Any]]:
+    def list_documents(self, user_id: str, include_system: bool = True) -> List[Dict[str, Any]]:
         conn = get_connection()
         cursor = conn.cursor()
-        cursor.execute("""
-        SELECT id, user_id, title, filename, filetype, chapters_json, word_count, created_at
-        FROM documents
-        WHERE user_id = ? OR user_id = 'system'
-        ORDER BY created_at DESC
-        """, (user_id,))
+        if include_system:
+            cursor.execute("""
+            SELECT id, user_id, title, filename, filetype, chapters_json, word_count, created_at
+            FROM documents
+            WHERE user_id = ? OR user_id = 'system'
+            ORDER BY CASE WHEN user_id = ? THEN 0 ELSE 1 END, created_at DESC
+            """, (user_id, user_id))
+        else:
+            cursor.execute("""
+            SELECT id, user_id, title, filename, filetype, chapters_json, word_count, created_at
+            FROM documents
+            WHERE user_id = ?
+            ORDER BY created_at DESC
+            """, (user_id,))
         rows = cursor.fetchall()
         docs = []
         for r in rows:
@@ -544,10 +628,13 @@ $$f'(x) = \\lim_{{h \\to 0}} \\frac{{f(x+h) - f(x)}}{{h}}$$
         conn.close()
         return docs
 
-    def get_document(self, doc_id: str) -> Optional[Dict[str, Any]]:
+    def get_document(self, doc_id: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
         conn = get_connection()
         cursor = conn.cursor()
-        cursor.execute("SELECT * FROM documents WHERE id = ?", (doc_id,))
+        if user_id:
+            cursor.execute("SELECT * FROM documents WHERE id = ? AND (user_id = ? OR user_id = 'system')", (doc_id, user_id))
+        else:
+            cursor.execute("SELECT * FROM documents WHERE id = ?", (doc_id,))
         r = cursor.fetchone()
         conn.close()
         if not r:
@@ -564,14 +651,14 @@ $$f'(x) = \\lim_{{h \\to 0}} \\frac{{f(x+h) - f(x)}}{{h}}$$
             "createdAt": r["created_at"]
         }
 
-    def search_grounding(self, doc_id: str, query: str) -> str:
-        """Find relevant grounded excerpts from the document for strict answer verification."""
-        doc = self.get_document(doc_id)
+    def search_grounding(self, doc_id: str, query: str, user_id: Optional[str] = None) -> str:
+        """Find relevant grounded excerpts from the authorized document."""
+        doc = self.get_document(doc_id, user_id=user_id)
         if not doc or not doc.get("extractedText"):
             return ""
 
         text = doc["extractedText"]
-        paragraphs = [p for p in text.split("\n\n") if len(p.strip()) > 30]
+        paragraphs = [p for p in text.split("\n\n") if len(p.strip()) > 20]
         query_words = set(re.findall(r'\w+', query.lower()))
 
         scored_paras = []
@@ -582,13 +669,11 @@ $$f'(x) = \\lim_{{h \\to 0}} \\frac{{f(x+h) - f(x)}}{{h}}$$
                 scored_paras.append((overlap, p.strip()))
 
         scored_paras.sort(key=lambda x: x[0], reverse=True)
-        top_excerpts = [p for _, p in scored_paras[:4]]
+        top_excerpts = [p for _, p in scored_paras[:5]]
 
-        # CRITICAL FIX: If no paragraphs directly overlap query words,
-        # return the first 2500 characters of the document so AI is ALWAYS grounded on user content!
         if not top_excerpts:
-            return text[:2500]
+            return text[:3500]
+        return "\n\n".join(top_excerpts)[:3500]
 
-        return "\n\n".join(top_excerpts)
 
 document_service = DocumentService()

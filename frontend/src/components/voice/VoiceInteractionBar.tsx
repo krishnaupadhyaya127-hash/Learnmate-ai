@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Mic, MicOff, Volume2, VolumeX, AlertCircle } from 'lucide-react';
+import { Mic, MicOff, Volume2, VolumeX, Pause, Play, RotateCcw, AlertCircle } from 'lucide-react';
 import { LanguageCode } from '../../types';
 
 interface VoiceInteractionBarProps {
@@ -17,9 +17,16 @@ export const VoiceInteractionBar: React.FC<VoiceInteractionBarProps> = ({
 }) => {
   const [isListening, setIsListening] = useState<boolean>(false);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [isLoadingAudio, setIsLoadingAudio] = useState<boolean>(false);
   const [transcriptPreview, setTranscriptPreview] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [speed, setSpeed] = useState<number>(voiceSpeed || 1.0);
+
   const recognitionRef = useRef<any>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const stopFlagRef = useRef<boolean>(false);
 
   const localeMap: Record<LanguageCode, string> = {
     kn: 'kn-IN',
@@ -27,6 +34,10 @@ export const VoiceInteractionBar: React.FC<VoiceInteractionBarProps> = ({
     te: 'te-IN',
     en: 'en-IN'
   };
+
+  useEffect(() => {
+    setSpeed(voiceSpeed || 1.0);
+  }, [voiceSpeed]);
 
   // Initialize Speech Recognition
   useEffect(() => {
@@ -74,9 +85,25 @@ export const VoiceInteractionBar: React.FC<VoiceInteractionBarProps> = ({
       if (recognitionRef.current) {
         recognitionRef.current.abort();
       }
-      window.speechSynthesis.cancel();
+      stopAllAudio();
     };
   }, [language, onTranscript]);
+
+  const stopAllAudio = () => {
+    stopFlagRef.current = true;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+    window.speechSynthesis.cancel();
+    setIsSpeaking(false);
+    setIsPaused(false);
+    setIsLoadingAudio(false);
+  };
 
   const toggleListening = () => {
     if (!recognitionRef.current) {
@@ -89,6 +116,7 @@ export const VoiceInteractionBar: React.FC<VoiceInteractionBarProps> = ({
       setIsListening(false);
     } else {
       try {
+        stopAllAudio();
         recognitionRef.current.lang = localeMap[language] || 'en-IN';
         recognitionRef.current.start();
       } catch (err) {
@@ -102,34 +130,147 @@ export const VoiceInteractionBar: React.FC<VoiceInteractionBarProps> = ({
       .replace(/[#*`_>~]/g, '')
       .replace(/\$\$[\s\S]*?\$\$/g, 'mathematical equation')
       .replace(/\$([^\$]+)\$/g, '$1')
-      .slice(0, 1000);
+      .slice(0, 2200);
   };
 
-  const toggleSpeaking = () => {
-    if (isSpeaking) {
-      window.speechSynthesis.cancel();
+  const splitIntoSections = (text: string): string[] => {
+    const clean = cleanTextForSpeech(text);
+    const sentences = clean.split(/(?<=[.!?।])\s+/).filter(s => s.trim().length > 0);
+    const chunks: string[] = [];
+    let current = '';
+    for (const s of sentences) {
+      if (current.length + s.length + 1 <= 550) {
+        current = (current + ' ' + s).trim();
+      } else {
+        if (current) chunks.push(current);
+        current = s;
+      }
+    }
+    if (current) chunks.push(current);
+    return chunks.length > 0 ? chunks : [clean];
+  };
+
+  const playBrowserFallback = (text: string) => {
+    window.speechSynthesis.cancel();
+    const clean = cleanTextForSpeech(text);
+    const utterance = new SpeechSynthesisUtterance(clean);
+    const targetLocale = localeMap[language] || 'en-IN';
+    utterance.lang = targetLocale;
+    utterance.rate = speed;
+
+    // Pick best matching regional voice if available
+    const voices = window.speechSynthesis.getVoices();
+    const exactVoice = voices.find(v => v.lang.toLowerCase() === targetLocale.toLowerCase()) ||
+                       voices.find(v => v.lang.toLowerCase().startsWith(language));
+    if (exactVoice) utterance.voice = exactVoice;
+
+    utterance.onstart = () => {
+      setIsSpeaking(true);
+      setIsPaused(false);
+    };
+    utterance.onend = () => {
       setIsSpeaking(false);
+      setIsPaused(false);
+    };
+    utterance.onerror = () => {
+      setIsSpeaking(false);
+      setIsPaused(false);
+    };
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const startSpeaking = async () => {
+    if (!textToSpeak) return;
+    stopAllAudio();
+    stopFlagRef.current = false;
+    setIsLoadingAudio(true);
+
+    const sections = splitIntoSections(textToSpeak);
+
+    try {
+      for (let i = 0; i < sections.length; i++) {
+        if (stopFlagRef.current) break;
+
+        const resp = await fetch('/api/speech/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: sections[i],
+            language,
+            speed,
+            voice_gender: 'female'
+          })
+        });
+
+        if (!resp.ok) {
+          throw new Error('Neural TTS unavailable');
+        }
+
+        const blob = await resp.blob();
+        if (stopFlagRef.current) break;
+
+        const url = URL.createObjectURL(blob);
+        audioUrlRef.current = url;
+
+        await new Promise<void>((resolve, reject) => {
+          const audio = new Audio(url);
+          audioRef.current = audio;
+          setIsLoadingAudio(false);
+          setIsSpeaking(true);
+          setIsPaused(false);
+
+          audio.onended = () => {
+            URL.revokeObjectURL(url);
+            audioUrlRef.current = null;
+            // Natural pause between sections
+            setTimeout(resolve, 350);
+          };
+          audio.onerror = () => {
+            URL.revokeObjectURL(url);
+            audioUrlRef.current = null;
+            reject(new Error('Audio playback failed'));
+          };
+          audio.play().catch(reject);
+        });
+      }
+
+      if (!stopFlagRef.current) {
+        setIsSpeaking(false);
+        setIsPaused(false);
+      }
+    } catch (err) {
+      if (!stopFlagRef.current) {
+        setIsLoadingAudio(false);
+        playBrowserFallback(textToSpeak);
+      }
+    }
+  };
+
+  const togglePauseResume = () => {
+    if (audioRef.current) {
+      if (isPaused) {
+        audioRef.current.play();
+        setIsPaused(false);
+      } else {
+        audioRef.current.pause();
+        setIsPaused(true);
+      }
       return;
     }
-
-    if (!textToSpeak) return;
-
-    window.speechSynthesis.cancel();
-    const clean = cleanTextForSpeech(textToSpeak);
-    const utterance = new SpeechSynthesisUtterance(clean);
-    utterance.lang = localeMap[language] || 'en-IN';
-    utterance.rate = voiceSpeed;
-
-    utterance.onstart = () => setIsSpeaking(true);
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
-
-    window.speechSynthesis.speak(utterance);
+    if (window.speechSynthesis.speaking) {
+      if (isPaused) {
+        window.speechSynthesis.resume();
+        setIsPaused(false);
+      } else {
+        window.speechSynthesis.pause();
+        setIsPaused(true);
+      }
+    }
   };
 
   return (
     <div className="bg-white border-y border-slate-100 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 flex-wrap">
         {/* Microphone Button */}
         <button
           onClick={toggleListening}
@@ -148,26 +289,27 @@ export const VoiceInteractionBar: React.FC<VoiceInteractionBarProps> = ({
             </>
           ) : (
             <>
-              <Mic className="w-3.5 h-3.5 text-brand-600" />
+              <MicOff className="w-3.5 h-3.5 text-brand-600" />
               <span>Ask by Voice</span>
             </>
           )}
         </button>
 
-        {/* Text-to-Speech Button */}
+        {/* Speak / Stop Button */}
         <button
-          onClick={toggleSpeaking}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
-            isSpeaking
-              ? 'bg-amber-100 text-amber-900 border border-amber-300'
-              : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200'
+          onClick={isSpeaking || isLoadingAudio ? stopAllAudio : startSpeaking}
+          disabled={!textToSpeak}
+          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
+            isSpeaking || isLoadingAudio
+              ? 'bg-amber-500 text-white shadow-xs'
+              : 'bg-slate-100 text-slate-700 hover:bg-slate-200 disabled:opacity-50'
           }`}
-          title="Listen to the AI explanation aloud"
+          title="Listen to natural AI teacher voice in your selected language"
         >
-          {isSpeaking ? (
+          {isSpeaking || isLoadingAudio ? (
             <>
-              <VolumeX className="w-3.5 h-3.5 text-amber-700" />
-              <span>Stop Audio</span>
+              <VolumeX className="w-3.5 h-3.5" />
+              <span>{isLoadingAudio ? 'Preparing Voice...' : 'Stop Voice'}</span>
             </>
           ) : (
             <>
@@ -176,22 +318,57 @@ export const VoiceInteractionBar: React.FC<VoiceInteractionBarProps> = ({
             </>
           )}
         </button>
+
+        {/* Pause / Resume & Replay Controls when speaking */}
+        {isSpeaking && (
+          <>
+            <button
+              onClick={togglePauseResume}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
+              title={isPaused ? 'Resume' : 'Pause'}
+            >
+              {isPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+              <span>{isPaused ? 'Resume' : 'Pause'}</span>
+            </button>
+            <button
+              onClick={startSpeaking}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
+              title="Replay lesson from beginning"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Replay</span>
+            </button>
+          </>
+        )}
       </div>
 
-      {/* Live Transcription Preview */}
-      {isListening && transcriptPreview && (
-        <div className="flex-1 min-w-[200px] text-xs text-slate-700 italic bg-amber-50 px-3 py-1 rounded-md border border-amber-200 truncate">
-          "{transcriptPreview}"
+      {/* Speed Control & Transcript Preview */}
+      <div className="flex items-center gap-3">
+        <div className="flex items-center gap-1 text-[11px] font-bold text-slate-500">
+          <span>Speed:</span>
+          <select
+            value={speed}
+            onChange={(e) => setSpeed(Number(e.target.value))}
+            className="bg-slate-100 border border-slate-200 rounded-lg px-1.5 py-0.5 text-[11px] font-bold text-slate-700 outline-none"
+          >
+            <option value={0.85}>0.85x</option>
+            <option value={1.0}>1.0x</option>
+            <option value={1.15}>1.15x</option>
+          </select>
         </div>
-      )}
 
-      {/* Error message fallback */}
-      {errorMsg && (
-        <div className="flex items-center gap-1.5 text-xs text-rose-600 bg-rose-50 px-2.5 py-1 rounded border border-rose-200">
-          <AlertCircle className="w-3.5 h-3.5" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
+        {transcriptPreview && (
+          <div className="text-xs text-slate-600 italic bg-slate-50 px-3 py-1 rounded-lg border border-slate-200 max-w-xs truncate">
+            Heard: "{transcriptPreview}"
+          </div>
+        )}
+        {errorMsg && (
+          <div className="flex items-center gap-1 text-[11px] text-rose-600 font-medium">
+            <AlertCircle className="w-3.5 h-3.5" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

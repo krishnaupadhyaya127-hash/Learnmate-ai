@@ -1,6 +1,8 @@
 import os
+import re
 import json
 import uuid
+import hashlib
 from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query
@@ -82,6 +84,41 @@ class TeachBackRequest(BaseModel):
 class ApiKeyRequest(BaseModel):
     api_key: str
 
+class TTSRequest(BaseModel):
+    text: str
+    language: str = "en"
+    speed: float = 1.0
+    voice_gender: str = "female"
+
+class RegisterRequest(BaseModel):
+    name: str
+    mobile_number: str
+    academic_level: str = "pu"
+    preferred_language: str = "en"
+
+class LoginRequest(BaseModel):
+    mobile_number: str
+
+def _normalize_and_validate_mobile(raw_mobile: str) -> str:
+    digits = re.sub(r'\D', '', raw_mobile or '')
+    # Handle +91 prefix if 12 digits starting with 91
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    elif len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    if len(digits) != 10 or digits[0] not in "6789":
+        raise HTTPException(
+            status_code=400,
+            detail="Please enter a valid 10-digit Indian mobile number (starting with 6, 7, 8, or 9)."
+        )
+    return digits
+
+def _hash_mobile(digits: str) -> str:
+    return hashlib.sha256(f"learnmate_salt_v1:{digits}".encode("utf-8")).hexdigest()
+
+def _mask_mobile(digits: str) -> str:
+    return f"******{digits[-4:]}"
+
 # ----------------- Endpoints -----------------
 
 @app.get("/api/health")
@@ -100,6 +137,104 @@ def get_platform_config():
         "supportedTracks": SUPPORTED_TRACKS,
         "explanationModes": EXPLANATION_MODES,
         "aiProvider": "Google Gemini" if ai_teaching_service.is_gemini_active() else "Built-in Pedagogical Intelligence (Mock/Dev Fallback - Add GEMINI_API_KEY for live LLM)"
+    }
+
+# --- Student Authentication & Registration ---
+@app.post("/api/auth/register")
+def register_student(req: RegisterRequest):
+    clean_name = (req.name or "").strip()
+    if len(clean_name) < 2:
+        raise HTTPException(status_code=400, detail="Please enter your full name (at least 2 characters).")
+
+    digits = _normalize_and_validate_mobile(req.mobile_number)
+    m_hash = _hash_mobile(digits)
+    m_masked = _mask_mobile(digits)
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM student_profiles WHERE mobile_hash = ?", (m_hash,))
+    existing = cursor.fetchone()
+    if existing:
+        conn.close()
+        raise HTTPException(
+            status_code=409,
+            detail="An account with this mobile number already exists. Please use Sign In to continue to your account."
+        )
+
+    user_id = f"stu_{uuid.uuid4().hex[:12]}"
+    now = datetime.now(timezone.utc).isoformat()
+    level = req.academic_level if req.academic_level in ("school", "pu", "degree") else "pu"
+    lang = req.preferred_language if req.preferred_language in SUPPORTED_LANGUAGES else "en"
+    default_stream = "General" if level == "school" else ("Science (PCMB)" if level == "pu" else "Engineering")
+    default_subjects = ["Mathematics", "Science"] if level == "school" else (["Physics", "Mathematics", "Chemistry"] if level == "pu" else ["Computer Science", "Mathematics"])
+
+    cursor.execute("""
+    INSERT INTO student_profiles (id, name, mobile_hash, mobile_masked, academic_level, stream, subjects, preferred_language, voice_speed, explanation_style, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (
+        user_id,
+        clean_name,
+        m_hash,
+        m_masked,
+        level,
+        default_stream,
+        json.dumps(default_subjects),
+        lang,
+        1.0,
+        "simple",
+        now,
+        now
+    ))
+    conn.commit()
+    conn.close()
+
+    return {
+        "status": "registered",
+        "profile": {
+            "id": user_id,
+            "name": clean_name,
+            "mobile_masked": m_masked,
+            "academic_level": level,
+            "stream": default_stream,
+            "subjects": default_subjects,
+            "preferred_language": lang,
+            "voice_speed": 1.0,
+            "explanation_style": "simple",
+            "isOnboarded": True
+        }
+    }
+
+@app.post("/api/auth/login")
+def login_student(req: LoginRequest):
+    digits = _normalize_and_validate_mobile(req.mobile_number)
+    m_hash = _hash_mobile(digits)
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM student_profiles WHERE mobile_hash = ?", (m_hash,))
+    row = cursor.fetchone()
+    conn.close()
+
+    if not row:
+        raise HTTPException(
+            status_code=404,
+            detail="No account found with this mobile number. Please register first."
+        )
+
+    return {
+        "status": "authenticated",
+        "profile": {
+            "id": row["id"],
+            "name": row["name"],
+            "mobile_masked": row["mobile_masked"],
+            "academic_level": row["academic_level"],
+            "stream": row["stream"],
+            "subjects": json.loads(row["subjects"]) if row["subjects"] else [],
+            "preferred_language": row["preferred_language"],
+            "voice_speed": row["voice_speed"],
+            "explanation_style": row["explanation_style"],
+            "isOnboarded": True
+        }
     }
 
 # --- Student Profile ---
@@ -127,6 +262,7 @@ def get_profile(user_id: str = "guest"):
     return {
         "id": row["id"],
         "name": row["name"],
+        "mobile_masked": row["mobile_masked"] if "mobile_masked" in row.keys() else None,
         "academic_level": row["academic_level"],
         "stream": row["stream"],
         "subjects": json.loads(row["subjects"]) if row["subjects"] else [],
@@ -141,19 +277,27 @@ def save_profile(req: ProfileRequest, user_id: str = "guest"):
     conn = get_connection()
     cursor = conn.cursor()
     now = datetime.now(timezone.utc).isoformat()
+    cursor.execute("SELECT mobile_hash, mobile_masked, created_at FROM student_profiles WHERE id = ?", (user_id,))
+    existing = cursor.fetchone()
+    m_hash = existing["mobile_hash"] if existing else None
+    m_masked = existing["mobile_masked"] if existing else None
+    created_at = existing["created_at"] if existing else now
+
     cursor.execute("""
-    INSERT OR REPLACE INTO student_profiles (id, name, academic_level, stream, subjects, preferred_language, voice_speed, explanation_style, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT OR REPLACE INTO student_profiles (id, name, mobile_hash, mobile_masked, academic_level, stream, subjects, preferred_language, voice_speed, explanation_style, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         user_id,
         req.name,
+        m_hash,
+        m_masked,
         req.academic_level,
         req.stream,
         json.dumps(req.subjects),
         req.preferred_language,
         req.voice_speed,
         req.explanation_style,
-        now,
+        created_at,
         now
     ))
     conn.commit()
@@ -166,8 +310,8 @@ def list_documents(user_id: str = "guest"):
     return document_service.list_documents(user_id)
 
 @app.get("/api/documents/{doc_id}")
-def get_document(doc_id: str):
-    doc = document_service.get_document(doc_id)
+def get_document(doc_id: str, user_id: Optional[str] = None):
+    doc = document_service.get_document(doc_id, user_id=user_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
     return doc
@@ -293,8 +437,21 @@ def get_speech_config(language: str = Query("kn")):
     return speech_service.get_speech_config(language)
 
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pathlib import Path
+
+@app.post("/api/speech/tts")
+async def synthesize_tts(req: TTSRequest):
+    try:
+        audio_bytes = await speech_service.synthesize_speech(
+            text=req.text,
+            language=req.language,
+            speed=req.speed,
+            voice_gender=req.voice_gender
+        )
+        return Response(content=audio_bytes, media_type="audio/mpeg")
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"Neural TTS unavailable: {str(e)}")
 
 # --- Settings & Dynamic API Key ---
 @app.post("/api/settings/gemini-key")

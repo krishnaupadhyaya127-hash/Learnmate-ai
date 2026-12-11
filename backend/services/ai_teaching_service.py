@@ -37,14 +37,57 @@ class AITeachingService:
         grounding_text = ""
         grounding_source = None
         if document_id:
-            doc_meta = document_service.get_document(document_id)
-            if doc_meta:
-                grounding_source = doc_meta["title"]
-                # If topic was default or generic, use the actual document title from user's upload!
-                if any(k in topic.lower() for k in ["newton's second law", "uploaded material", "overview", "visual analysis"]) or not topic.strip():
-                    if doc_meta.get("title"):
-                        topic = doc_meta["title"]
-            grounding_text = document_service.search_grounding(document_id, topic)
+            doc_meta = document_service.get_document(document_id, user_id=user_id)
+            if not doc_meta:
+                return {
+                    "id": str(uuid.uuid4()),
+                    "userId": user_id,
+                    "documentId": document_id,
+                    "topic": topic,
+                    "subject": subject,
+                    "academicLevel": academic_level,
+                    "language": language,
+                    "explanationMode": explanation_mode,
+                    "title": "Document Not Found or Unauthorized",
+                    "summary": "We could not access the requested document for your account.",
+                    "content": "### ⚠️ Document Unavailable\nPlease upload your own study material or select a document from your personal library.",
+                    "encouragement": "Upload any clear photo or PDF of your notes to get started!",
+                    "checkQuestion": "",
+                    "followUpSuggestions": [],
+                    "visual": visual_service.detect_visual_concept(topic=topic, content="", subject=subject),
+                    "provider": "pedagogical_engine",
+                    "createdAt": datetime.now(timezone.utc).isoformat()
+                }
+            grounding_source = doc_meta["title"]
+            # Always prefer the actual uploaded document's title if topic is generic
+            if any(k in topic.lower() for k in ["uploaded material", "overview", "visual analysis"]) or not topic.strip():
+                if doc_meta.get("title"):
+                    topic = doc_meta["title"]
+            grounding_text = document_service.search_grounding(document_id, topic, user_id=user_id)
+            if subject in ("Subject", "Uploaded Notes", "General", ""):
+                _, inferred_subj = document_service._infer_topic_and_subject_from_text(grounding_text, requested_title=topic)
+                subject = inferred_subj
+
+            if not grounding_text or len(grounding_text.strip()) < 15:
+                return {
+                    "id": str(uuid.uuid4()),
+                    "userId": user_id,
+                    "documentId": document_id,
+                    "topic": topic,
+                    "subject": subject,
+                    "academicLevel": academic_level,
+                    "language": language,
+                    "explanationMode": explanation_mode,
+                    "title": f"{topic} — Unreadable Content",
+                    "summary": "Could not identify sufficient readable educational text in this upload.",
+                    "content": "### ⚠️ Unable to Read Document Content\nWe could not extract clear educational text from this upload. Please upload a sharper, well-lit photograph or a text-readable PDF.",
+                    "encouragement": "No worries! Upload a clearer page and we will explain it step by step.",
+                    "checkQuestion": "",
+                    "followUpSuggestions": [],
+                    "visual": visual_service.detect_visual_concept(topic=topic, content="", subject=subject),
+                    "provider": "pedagogical_engine",
+                    "createdAt": datetime.now(timezone.utc).isoformat()
+                }
 
         visual = visual_service.detect_visual_concept(topic=topic, content=grounding_text, subject=subject)
 
@@ -146,9 +189,9 @@ class AITeachingService:
             try:
                 answer_text = self._gemini_answer_doubt(topic, question, lesson_content, language, explanation_mode)
             except Exception:
-                answer_text = self._fallback_answer_doubt(topic, question, language, explanation_mode)
+                answer_text = self._fallback_answer_doubt(topic, question, language, explanation_mode, lesson_content)
         else:
-            answer_text = self._fallback_answer_doubt(topic, question, language, explanation_mode)
+            answer_text = self._fallback_answer_doubt(topic, question, language, explanation_mode, lesson_content)
 
         # Record conversation
         conv_id = str(uuid.uuid4())
@@ -586,52 +629,35 @@ At speeds approaching the speed of light ($c$), relativistic mass increases, and
         is_te = (language_code == "te")
         gt_low = grounding_text.lower()
 
-        # Sanitize topic: if it has generic WhatsApp/camera naming, infer real academic concept
+        # Sanitize topic: if it has generic WhatsApp/camera naming, infer real academic concept from extracted text
         if re.search(r'(whatsapp|screenshot|img|pxl|photo|scan|\d{4}-\d{2}-\d{2})', topic, re.IGNORECASE) or not topic.strip():
-            if any(k in gt_low for k in ["sepm", "engineering research", "descriptive research", "analytical research", "applied research", "fundamental research", "quantitative research"]):
-                topic = "Types of Engineering Research (SEPM)"
-                subject = "Software Engineering / SEPM"
-            elif any(k in gt_low for k in ["dfa", "automata", "myhill", "nerode"]):
-                topic = "DFA Minimization (Table Filling Method)"
-                subject = "Computer Science / Theory of Computation"
-            elif any(k in gt_low for k in ["ohm", "circuit", "resistor", "voltage", "current"]):
-                topic = "Ohm's Law & Circuit Analysis"
-                subject = "Physics"
-            elif any(k in gt_low for k in ["photo", "chloroplast", "glucose", "cell"]):
-                topic = "Photosynthesis & Cellular Energy"
-                subject = "Biology"
-            elif any(k in gt_low for k in ["calculus", "derivative", "dy/dx"]):
-                topic = "Differential Calculus & Derivatives"
-                subject = "Mathematics"
-            else:
-                topic = "Types of Engineering Research (SEPM)"
-                subject = "Software Engineering / SEPM"
+            topic, subject = document_service._infer_topic_and_subject_from_text(grounding_text)
 
         # Filter out file names, image dimensions, or preview metadata
         cleaned_lines = []
+        formulas = []
         for line in grounding_text.split("\n"):
             l_str = line.strip()
             if not l_str:
                 continue
             if re.search(r'(---+\s*Page|\bpx\b|whatsapp|image\s*\d|scan|screenshot|1600x|\.jpeg|\.png|\.pdf|uploaded notes \(Page|Source: WhatsApp)', l_str, re.IGNORECASE):
                 continue
-            # Strip heading markers for bullets if they are purely section titles
             clean_l = re.sub(r'^(#+\s*|\-\s*\*\*)', '', l_str).replace('**', '').strip()
-            if len(clean_l) > 15:
+            if len(clean_l) > 8:
                 cleaned_lines.append(clean_l)
+                if re.search(r'(=|->|\\lim|\\frac|d/dx|O\(|H2O|CO2)', clean_l):
+                    formulas.append(clean_l)
 
         # Pull first meaningful academic lines for bullet points
         key_points = cleaned_lines[:6]
-        raw_excerpt = "\n\n".join(cleaned_lines[:18])
+        raw_excerpt = "\n\n".join(cleaned_lines[:18]) if cleaned_lines else grounding_text[:1500]
+        formula_block = "\n".join([f"- `{f}`" for f in formulas[:5]]) if formulas else "- Core relationships and variables as stated in your uploaded material."
 
-        # Clean source label
-        src = f"Topic Focus: {topic}"
-
-        # Detect concept domain for authentic deep teaching
+        # Detect concept domain for authentic deep teaching (strictly when matched)
         topic_lower = topic.lower()
-        is_sepm = any(k in topic_lower or k in gt_low for k in ["sepm", "engineering research", "descriptive", "analytical", "qualitative", "quantitative"])
-        is_dfa = any(k in topic_lower or k in gt_low for k in ["dfa", "automata", "table filling", "myhill", "nerode", "finite state"])
-        is_ohm = any(k in topic_lower or k in gt_low for k in ["ohm", "circuit", "resistor", "current", "voltage"])
+        is_sepm = any(k in topic_lower for k in ["sepm", "engineering research", "types of engineering"])
+        is_dfa = any(k in topic_lower for k in ["dfa", "automata", "table filling", "myhill", "nerode"])
+        is_ohm = any(k in topic_lower for k in ["ohm", "circuit", "resistor"])
         is_bio = any(k in topic_lower or k in gt_low for k in ["photo", "bio", "cell", "chloroplast"])
         is_math = any(k in topic_lower or k in gt_low for k in ["calculus", "deriv", "limit", "dy/dx"])
 
@@ -1009,74 +1035,100 @@ $$V = I \\cdot R$$"""
             else:
                 content = f"""{doc_intro}\n\n{key_label}\n{bullet_points}\n\n{raw_excerpt}\n\n$$V = I \\cdot R \\quad P = V \\cdot I = I^2 R = \\frac{{V^2}}{{R}}$$"""
 
-        # ==================== 4. GENERAL UPLOADED DOCUMENT ====================
+        # ==================== 4. DYNAMIC UPLOADED DOCUMENT TEACHING ====================
         else:
+            notes_header = "### 📄 Extracted from Your Uploaded Notes"
+            ai_header = "### 💡 AI Explanation & Teaching"
+
             if mode == "simple":
                 content = f"""{doc_intro}
-### 🌱 Intuition First: Core Idea of {topic}
-Let's understand the central message of your study material without any intimidating jargon:
 
-{key_label}
+{notes_header}
 {bullet_points}
+
+{ai_header} (Simple Intuition)
+Let's understand **{topic}** in plain, everyday language without intimidating jargon:
+- **Core Idea:** Look at how the main concepts in your notes connect step by step. Focus first on *what* happens and *why* it matters in {subject}.
+- **Key Relationships / Formulas in Your Notes:**
+{formula_block}
 
 {excerpt_label}
 {raw_excerpt}"""
 
             elif mode == "detailed":
                 content = f"""{doc_intro}
-{key_label}
+
+{notes_header}
 {bullet_points}
 
-{excerpt_label}
-{raw_excerpt}
-
-### 🔍 Detailed Conceptual Breakdown
-- The uploaded material builds on foundational academic principles.
-- Reviewing each definition and causal relationship ensures complete comprehension for assessments."""
+{ai_header} (Step-by-Step Masterclass)
+Let's walk through **{topic}** thoroughly from foundational definitions to deeper implications in {subject}:
+1. **Foundational Context:** Identify the primary definitions and conditions described in your material.
+2. **Mechanism & Relationships:**
+{formula_block}
+3. **Complete Structured Notes:**
+{raw_excerpt}"""
 
             elif mode == "realworld":
                 content = f"""{doc_intro}
-{key_label}
+
+{notes_header}
 {bullet_points}
 
-### 🌍 Real-World Practical Implications of {topic}
-1. **Industry & Technological Applications:** Practical systems utilize these exact principles to optimize performance, eliminate bottlenecks, and ensure reliability.
-2. **Academic & Engineering Standards:** Mastering these theoretical models provides the framework required in professional technical workflows.
+{ai_header} (Real-World Connections for {subject})
+How does **{topic}** show up outside the textbook?
+1. **Everyday Observation:** Every principle in {subject} governs real-world systems—from motion and energy in daily life to digital and chemical processes around us.
+2. **Practical Engineering & Scientific Use:** Applying the rules from your notes allows engineers and scientists to predict outcomes, design safer systems, and solve real problems.
 
 {excerpt_label}
 {raw_excerpt}"""
 
             elif mode == "technical":
                 content = f"""{doc_intro}
-{key_label}
+
+{notes_header}
 {bullet_points}
 
-### 📐 Formal Academic Specifications
+{ai_header} (Formal Academic Terminology)
+- **Subject Domain:** {subject}
+- **Key Equations & Formal Expressions:**
+{formula_block}
+
+### 📐 Formal Specification from Notes
 {raw_excerpt}"""
 
             elif mode == "exam":
                 content = f"""{doc_intro}
-### ✍️ Exam-Ready Structured Model Answer Format
+
+### ✍️ Exam-Ready Model Answer Format ({topic})
 
 #### 1. Core Statement & Definition (2 Marks)
-Formal definition of {topic} as detailed in your course materials.
+Begin with the exact formal definition of **{topic}** from your uploaded notes.
 
-#### 2. Key Theoretical Concepts & Mechanisms (4 Marks)
+#### 2. Key Principles, Formulas & Mechanism (4 Marks)
 {bullet_points}
 
-#### 3. Summary & Practical Application (4 Marks)
-{raw_excerpt}"""
+**Important Expressions:**
+{formula_block}
+
+#### 3. Worked Explanation & Scoring Tips (4 Marks)
+{raw_excerpt}
+- ✅ **Exam Tip:** Always highlight key terms, state units/conditions clearly, and include a labeled diagram where applicable."""
 
             elif mode == "mathematical":
                 content = f"""{doc_intro}
-{key_label}
+
+{notes_header}
 {bullet_points}
 
-### ∑ Formulations & Analytical Relationships
+### ∑ Mathematical Formulations & Analytical Relationships
+{formula_block}
+
+{excerpt_label}
 {raw_excerpt}"""
 
             else:
-                content = f"""{doc_intro}\n\n{key_label}\n{bullet_points}\n\n{raw_excerpt}"""
+                content = f"""{doc_intro}\n\n{notes_header}\n{bullet_points}\n\n{raw_excerpt}"""
 
         return {
             "title": title,
@@ -1087,28 +1139,33 @@ Formal definition of {topic} as detailed in your course materials.
             "followUpSuggestions": suggestions
         }
 
-        return {
-            "title": title,
-            "summary": summary,
-            "content": content,
-            "encouragement": encouragement,
-            "checkQuestion": check_q,
-            "followUpSuggestions": suggestions
-        }
-
-    def _fallback_answer_doubt(self, topic: str, question: str, language: str, mode: str) -> str:
+    def _fallback_answer_doubt(self, topic: str, question: str, language: str, mode: str, lesson_content: str = "") -> str:
         q_low = question.lower()
+        # Extract most relevant snippet from the actual lesson content if available
+        relevant_snippet = ""
+        if lesson_content:
+            q_words = set(re.findall(r'\w+', q_low))
+            lines = [ln.strip() for ln in lesson_content.split("\n") if len(ln.strip()) > 20 and not ln.strip().startswith("#")]
+            scored = []
+            for ln in lines:
+                ln_words = set(re.findall(r'\w+', ln.lower()))
+                overlap = len(q_words.intersection(ln_words))
+                scored.append((overlap, ln))
+            scored.sort(key=lambda x: x[0], reverse=True)
+            if scored:
+                relevant_snippet = scored[0][1].replace("**", "")
+
         if language == "kn":
             if "don't understand" in q_low or "ಗೊತ್ತಾಗಲಿಲ್ಲ" in q_low or "ಅರ್ಥವಾಗಲಿಲ್ಲ" in q_low:
-                return "ಯಾವುದೇ ಚಿಂತೆ ಬೇಡ! ಕಲಿಯುವಾಗ ಮೊದಲ ಬಾರಿ ಅರ್ಥವಾಗದಿರುವುದು ಸಹಜ. ಬನ್ನಿ, ಇದನ್ನು ಸರಳವಾದ ದಿನನಿತ್ಯದ ಉದಾಹರಣೆಯೊಂದಿಗೆ ಅರ್ಥಮಾಡಿಕೊಳ್ಳೋಣ: ನೀವು ಒಂದು ಸೈಕಲ್ ತುಳಿಯುತ್ತಿದ್ದೀರಿ ಎಂದಿಟ್ಟುಕೊಳ್ಳಿ..."
-            return f"ತುಂಬಾ ಉತ್ತಮವಾದ ಪ್ರಶ್ನೆ! '{question}' ಬಗ್ಗೆ ಹೇಳಬೇಕೆಂದರೆ: {topic} ಪರಿಕಲ್ಪನೆಯಲ್ಲಿ ಇದು ಬಹಳ ಪ್ರಮುಖವಾದ ಹಂತ. ಬಲ ಮತ್ತು ದ್ರವ್ಯರಾಶಿಯ ನಡುವಿನ ಸಂಬಂಧವನ್ನು ಇಲ್ಲಿ ಗಮನಿಸಬೇಕು..."
+                return f"ಯಾವುದೇ ಚಿಂತೆ ಬೇಡ! ಕಲಿಯುವಾಗ ಮೊದಲ ಬಾರಿ ಅರ್ಥವಾಗದಿರುವುದು ಸಹಜ. '{topic}' ವಿಷಯವನ್ನು ಸರಳವಾದ ಉದಾಹರಣೆಯೊಂದಿಗೆ ಮತ್ತೊಮ್ಮೆ ನೋಡೋಣ: {relevant_snippet}"
+            return f"ತುಂಬಾ ಉತ್ತಮವಾದ ಪ್ರಶ್ನೆ! '{topic}' ಕುರಿತು ನಿಮ್ಮ ಪ್ರಶ್ನೆಗೆ ಉತ್ತರ: {relevant_snippet or 'ನಿಮ್ಮ ಪಾಠದ ಮುಖ್ಯ ಅಂಶಗಳನ್ನು ಹಂತ ಹಂತವಾಗಿ ಪರಿಶೀಲಿಸೋಣ.'}"
         elif language == "te":
-            return f"చాలా మంచి ప్రశ్న! భయం లేకుండా అడగండి. '{question}' గురించి సులభంగా అర్థం చేసుకుందాం..."
+            return f"చాలా మంచి ప్రశ్న! భయం లేకుండా అడగండి. '{topic}' గురించి: {relevant_snippet or 'మీ పాఠంలోని ముఖ్య అంశాన్ని సులభంగా అర్థం చేసుకుందాం.'}"
         elif language == "hi":
-            return f"बहुत ही अच्छा सवाल! बिल्कुल परेशान न हों। '{question}' को हम एक बहुत ही आसान उदाहरण के जरिए समझते हैं..."
+            return f"बहुत ही अच्छा सवाल! बिल्कुल परेशान न हों। '{topic}' के बारे में: {relevant_snippet or 'आइए इसे एक आसान उदाहरण से समझते हैं।'}"
         else:
             if "don't understand" in q_low or "confused" in q_low:
-                return "No problem at all! That's completely normal when learning something new. Let's look at it from a completely different angle with a simple everyday analogy..."
-            return f"That is a thoughtful question! Regarding '{question}': In {topic}, the key is to look at the cause-and-effect relationship. Let's break it down simply..."
+                return f"No problem at all! That's completely normal when learning something new. Let's look at '{topic}' from a simpler angle: {relevant_snippet}"
+            return f"That is a great question about {topic}! Based on your lesson: {relevant_snippet or 'Let us break down this step carefully together.'}"
 
 ai_teaching_service = AITeachingService()

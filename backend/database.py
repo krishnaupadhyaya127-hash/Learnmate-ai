@@ -21,6 +21,8 @@ def init_db():
     CREATE TABLE IF NOT EXISTS student_profiles (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
+        mobile_hash TEXT UNIQUE,
+        mobile_masked TEXT,
         academic_level TEXT NOT NULL, -- school, pu, degree
         stream TEXT NOT NULL,         -- Science, MPC, CSE, etc.
         subjects TEXT,                -- JSON list
@@ -31,6 +33,15 @@ def init_db():
         updated_at TEXT NOT NULL
     );
     """)
+
+    # Safe migration for existing databases lacking mobile_hash / mobile_masked
+    cursor.execute("PRAGMA table_info(student_profiles)")
+    existing_cols = {row[1] for row in cursor.fetchall()}
+    if "mobile_hash" not in existing_cols:
+        cursor.execute("ALTER TABLE student_profiles ADD COLUMN mobile_hash TEXT")
+        cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_student_mobile_hash ON student_profiles(mobile_hash)")
+    if "mobile_masked" not in existing_cols:
+        cursor.execute("ALTER TABLE student_profiles ADD COLUMN mobile_masked TEXT")
 
     # Uploaded Materials / Documents
     cursor.execute("""

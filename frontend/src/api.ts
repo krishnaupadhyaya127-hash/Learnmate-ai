@@ -23,6 +23,33 @@ export const api = {
     return res.json();
   },
 
+  async registerStudent(payload: {
+    name: string;
+    mobile_number: string;
+    academic_level?: string;
+    preferred_language?: string;
+  }): Promise<{ status: string; profile: StudentProfile; detail?: string }> {
+    const res = await fetch(`${BASE_URL}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Registration failed');
+    return data;
+  },
+
+  async loginStudent(mobile_number: string): Promise<{ status: string; profile: StudentProfile; detail?: string }> {
+    const res = await fetch(`${BASE_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mobile_number })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Sign in failed');
+    return data;
+  },
+
   async getProfile(userId = 'guest'): Promise<StudentProfile> {
     const res = await fetch(`${BASE_URL}/profile?user_id=${userId}`);
     return res.json();

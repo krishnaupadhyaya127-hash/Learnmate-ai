@@ -17,17 +17,22 @@ import { TeachMeBackView } from './components/views/TeachMeBackView';
 import { LanguageBridgeView } from './components/views/LanguageBridgeView';
 import { AnalyticsView } from './components/views/AnalyticsView';
 import { SettingsView } from './components/views/SettingsView';
+import { RegistrationPage } from './components/views/RegistrationPage';
 import { OnboardingModal } from './components/modals/OnboardingModal';
 
+const STORAGE_USER_KEY = 'learnmate_user_id';
+
 export const App: React.FC = () => {
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [isBootstrapping, setIsBootstrapping] = useState<boolean>(true);
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
   const [profile, setProfile] = useState<StudentProfile>({
-    id: 'guest',
-    name: 'Arjun',
+    id: '',
+    name: '',
     academic_level: 'pu',
     stream: 'Science (PCMB)',
     subjects: ['Physics', 'Mathematics', 'Chemistry'],
-    preferred_language: 'kn',
+    preferred_language: 'en',
     voice_speed: 1.0,
     explanation_style: 'simple',
     isOnboarded: false
@@ -38,48 +43,93 @@ export const App: React.FC = () => {
   const [revisionRecommendations, setRevisionRecommendations] = useState<RevisionRecommendation[]>([]);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState<boolean>(false);
 
-  // Active workspace state
-  const [activeTopic, setActiveTopic] = useState<string>("Newton's Second Law of Motion (F = ma)");
-  const [activeSubject, setActiveSubject] = useState<string>("Physics");
+  // Active workspace state (no hardcoded demo topic!)
+  const [activeTopic, setActiveTopic] = useState<string>('');
+  const [activeSubject, setActiveSubject] = useState<string>('General Academics');
   const [activeDocId, setActiveDocId] = useState<string | null>(null);
 
-  // Initial load
+  const loadStudentSession = async (userId: string) => {
+    const [profData, cfgData, aData, revData] = await Promise.all([
+      api.getProfile(userId),
+      api.getConfig(),
+      api.getAnalytics(userId),
+      api.getRevisionRecommendations(userId)
+    ]);
+    setProfile(profData);
+    setAiProvider(cfgData.aiProvider || 'Built-in Pedagogical Intelligence');
+    setAnalytics(aData);
+    setRevisionRecommendations(revData);
+    setActiveTopic('');
+    setActiveSubject('General Academics');
+    setActiveDocId(null);
+    setIsAuthenticated(true);
+    setCurrentTab('dashboard');
+  };
+
+  // Initial load: check saved student session
   useEffect(() => {
     const initializeApp = async () => {
       try {
-        const [profData, cfgData, aData, revData] = await Promise.all([
-          api.getProfile('guest'),
-          api.getConfig(),
-          api.getAnalytics('guest'),
-          api.getRevisionRecommendations('guest')
-        ]);
-
-        setProfile(profData);
-        setAiProvider(cfgData.aiProvider || 'Built-in Pedagogical Intelligence');
-        setAnalytics(aData);
-        setRevisionRecommendations(revData);
-
-        // If first visit, show onboarding modal or land on dashboard
-        if (!profData.isOnboarded) {
-          // keep dashboard but offer onboarding
+        const savedUserId = localStorage.getItem(STORAGE_USER_KEY);
+        if (savedUserId) {
+          const profData = await api.getProfile(savedUserId);
+          if (profData && profData.isOnboarded) {
+            await loadStudentSession(savedUserId);
+          } else {
+            localStorage.removeItem(STORAGE_USER_KEY);
+          }
         }
       } catch (err) {
         console.error("Initialization error:", err);
+      } finally {
+        setIsBootstrapping(false);
       }
     };
 
     initializeApp();
   }, []);
 
+  const handleAuthenticated = async (authProfile: StudentProfile) => {
+    localStorage.setItem(STORAGE_USER_KEY, authProfile.id);
+    setProfile(authProfile);
+    try {
+      const [cfgData, aData, revData] = await Promise.all([
+        api.getConfig(),
+        api.getAnalytics(authProfile.id),
+        api.getRevisionRecommendations(authProfile.id)
+      ]);
+      setAiProvider(cfgData.aiProvider || 'Built-in Pedagogical Intelligence');
+      setAnalytics(aData);
+      setRevisionRecommendations(revData);
+    } catch (err) {
+      console.error("Session data load error:", err);
+    }
+    setActiveTopic('');
+    setActiveSubject('General Academics');
+    setActiveDocId(null);
+    setIsAuthenticated(true);
+    setCurrentTab('dashboard');
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem(STORAGE_USER_KEY);
+    setIsAuthenticated(false);
+    setAnalytics(null);
+    setRevisionRecommendations([]);
+    setActiveTopic('');
+    setActiveDocId(null);
+    setCurrentTab('dashboard');
+  };
+
   const handleUpdateLanguage = async (newLang: LanguageCode) => {
     setProfile(prev => ({ ...prev, preferred_language: newLang }));
-    await api.saveProfile({ ...profile, preferred_language: newLang });
+    await api.saveProfile({ ...profile, preferred_language: newLang }, profile.id);
   };
 
   const handleUpdateProfile = async (updated: Partial<StudentProfile>) => {
     const merged = { ...profile, ...updated, isOnboarded: true };
     setProfile(merged);
-    await api.saveProfile(merged);
+    await api.saveProfile(merged, profile.id);
   };
 
   const handleOpenWorkspace = (topic: string, subject = 'Physics', docId: string | null = null) => {
@@ -121,6 +171,18 @@ export const App: React.FC = () => {
     setCurrentTab('dashboard');
   };
 
+  if (isBootstrapping) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-600 text-sm font-bold">
+        Loading LEARNMATE AI...
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <RegistrationPage onAuthenticated={handleAuthenticated} />;
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800">
       {/* Top Navigation */}
@@ -130,6 +192,7 @@ export const App: React.FC = () => {
         profile={profile}
         onChangeLanguage={handleUpdateLanguage}
         aiProvider={aiProvider}
+        onLogout={handleLogout}
       />
 
       {/* Main Content Body */}

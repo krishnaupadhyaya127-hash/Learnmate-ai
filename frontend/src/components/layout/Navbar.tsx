@@ -10,7 +10,7 @@ import {
   BarChart3,
   Settings,
   Sparkles,
-  Upload
+  LogOut
 } from 'lucide-react';
 import { LanguageCode, StudentProfile } from '../../types';
 
@@ -20,6 +20,7 @@ interface NavbarProps {
   profile: StudentProfile;
   onChangeLanguage: (lang: LanguageCode) => void;
   aiProvider: string;
+  onLogout?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -27,7 +28,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSelectTab,
   profile,
   onChangeLanguage,
-  aiProvider
+  aiProvider,
+  onLogout
 }) => {
   const languages: Array<{ code: LanguageCode; label: string; native: string }> = [
     { code: 'kn', label: 'Kannada', native: 'ಕನ್ನಡ' },
@@ -141,6 +143,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {aiProvider.includes('Gemini') ? 'Gemini AI' : 'Pedagogical AI'}
               </span>
             </div>
+
+            {/* Logout / Switch Student */}
+            {onLogout && (
+              <button
+                onClick={onLogout}
+                title={`Signed in as ${profile.name}. Click to sign out`}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 text-[11px] font-bold transition-colors border border-slate-200"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Logout</span>
+              </button>
+            )}
           </div>
         </div>
 

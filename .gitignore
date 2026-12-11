@@ -28,3 +28,5 @@ yarn-error.log*
 learnmate_data.db
 backend/data/uploads/*
 !backend/data/uploads/.gitkeep
+backend/data/mac_ocr
+backend/data/swift_cache/

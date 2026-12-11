@@ -47,15 +47,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   onOpenTeachBack,
   onOpenLanguageBridge
 }) => {
-  const [topic, setTopic] = useState<string>(initialTopic || "Newton's Second Law of Motion");
-  const [subject, setSubject] = useState<string>(initialSubject || "Physics");
-  const [language, setLanguage] = useState<LanguageCode>(profile.preferred_language || 'kn');
+  const [topic, setTopic] = useState<string>(initialTopic || "");
+  const [subject, setSubject] = useState<string>(initialSubject || "General Academics");
+  const [language, setLanguage] = useState<LanguageCode>(profile.preferred_language || 'en');
   const [explanationMode, setExplanationMode] = useState<ExplanationModeId>('simple');
 
   // Sync state if initial props change
   useEffect(() => {
-    if (initialTopic) setTopic(initialTopic);
-    if (initialSubject) setSubject(initialSubject);
+    setTopic(initialTopic || "");
+    setSubject(initialSubject || "General Academics");
   }, [initialTopic, initialSubject, initialDocId]);
 
   // Active View Tab: 'lesson' vs 'marks_guide'
@@ -119,8 +119,13 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   };
 
   useEffect(() => {
-    loadLesson(explanationMode, language, initialTopic || topic, initialSubject || subject);
-    fetchMarksGuide(selectedMarks);
+    if (initialTopic || initialDocId) {
+      loadLesson(explanationMode, language, initialTopic, initialSubject || "General Academics");
+      if (initialTopic) fetchMarksGuide(selectedMarks);
+    } else {
+      setLesson(null);
+      setIsLoading(false);
+    }
   }, [initialTopic, initialSubject, initialDocId]);
 
   const handleModeChange = (newMode: ExplanationModeId) => {

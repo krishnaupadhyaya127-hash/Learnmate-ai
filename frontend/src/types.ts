@@ -5,6 +5,7 @@ export type ExplanationModeId = 'simple' | 'detailed' | 'realworld' | 'technical
 export interface StudentProfile {
   id: string;
   name: string;
+  mobile_masked?: string | null;
   academic_level: AcademicLevel;
   stream: string;
   subjects: string[];
