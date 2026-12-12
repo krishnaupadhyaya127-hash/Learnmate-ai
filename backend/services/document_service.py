@@ -293,28 +293,26 @@ All values in the left subtree are strictly LESS than the node's value; all valu
         return ""
 
     def _run_tesseract_ocr(self, image_path: Path) -> str:
-        """Fast multi-pass Tesseract OCR bounded for low-CPU cloud containers (downscales >1600px, max 3 passes)."""
+        """Runs Tesseract OCR CLI directly on the uploaded image (matching proven working behavior), with --psm 3 and downscale fallback."""
         tess = shutil.which("tesseract")
         if not tess:
             return ""
-        import time as _time
-        t_start = _time.monotonic()
 
-        def _exec_tess(target: Path, psm: str) -> str:
-            if _time.monotonic() - t_start > 14.0:
-                return ""
+        # 1. Exact proven command on original image (--psm 6)
+        for psm in ("6", "3"):
             try:
                 proc = subprocess.run(
-                    [tess, str(target), "stdout", "--psm", psm],
+                    [tess, str(image_path), "stdout", "--psm", psm],
                     capture_output=True,
                     text=True,
-                    timeout=8,
+                    timeout=25,
                 )
-                return proc.stdout.strip() if proc.returncode == 0 else ""
-            except Exception:
-                return ""
+                if proc.returncode == 0 and len(proc.stdout.strip()) >= 8:
+                    return proc.stdout.strip()
+            except Exception as e:
+                print(f"Tesseract OCR (--psm {psm}) error: {e}")
 
-        best_text = ""
+        # 2. Fallback: EXIF-transpose + downscale if original timed out or was dark-mode
         tmp_path = image_path.parent / f"_ocr_prep_{image_path.stem}.png"
         try:
             with Image.open(image_path) as im:
@@ -323,48 +321,28 @@ All values in the left subtree are strictly LESS than the node's value; all valu
                 except Exception:
                     pass
                 gray = ImageOps.grayscale(im)
-                # Downscale huge phone camera photos (>1600px) so 0.1-CPU Render finishes in ~2-4s instead of 30s+
                 if gray.width > 1600 or gray.height > 2000:
                     gray.thumbnail((1600, 2000), Image.Resampling.LANCZOS)
-                elif gray.width < 900:
-                    scale = min(3, max(2, int(1200 / max(1, gray.width))))
-                    gray = gray.resize((gray.width * scale, gray.height * scale), Image.Resampling.LANCZOS)
-
-                prep = ImageOps.autocontrast(gray, cutoff=1)
-                prep.save(tmp_path, format="PNG")
-
-                # Pass 1: --psm 6 (uniform block of printed/handwritten notes)
-                out1 = _exec_tess(tmp_path, "6")
-                if len(out1) >= 25:
-                    return out1
-                best_text = out1
-
-                # Pass 2: --psm 3 (auto page segmentation for multi-column/tables)
-                out2 = _exec_tess(tmp_path, "3")
-                if len(out2) > len(best_text):
-                    best_text = out2
-                if len(best_text) >= 25:
-                    return best_text
-
-                # Pass 3: Dark-mode screenshot inversion (only if dark background)
                 if ImageStat.Stat(gray).mean[0] < 125:
-                    inv = ImageOps.autocontrast(ImageOps.invert(gray), cutoff=1)
-                    inv.save(tmp_path, format="PNG")
-                    out3 = _exec_tess(tmp_path, "6")
-                    if len(out3) > len(best_text):
-                        best_text = out3
+                    gray = ImageOps.invert(gray)
+                gray.save(tmp_path, format="PNG")
+            proc = subprocess.run(
+                [tess, str(tmp_path), "stdout", "--psm", "6"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                return proc.stdout.strip()
         except Exception as e:
-            print(f"Tesseract OCR error: {e}")
-            raw_fallback = _exec_tess(image_path, "6")
-            if len(raw_fallback) > len(best_text):
-                best_text = raw_fallback
+            print(f"Tesseract fallback OCR error: {e}")
         finally:
             if tmp_path.exists():
                 try:
                     tmp_path.unlink()
                 except Exception:
                     pass
-        return best_text
+        return ""
 
     def _run_rapidocr(self, image_path: Path) -> str:
         """Pure-Python ONNX OCR fallback for Linux/Render environments without system tesseract."""
