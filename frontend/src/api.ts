@@ -9,6 +9,16 @@ import {
   AnalyticsSummary,
   RevisionRecommendation
 } from './types';
+import {
+  hasTargetScript,
+  translateTextViaBrowser,
+  ensureLocalizedLesson,
+  ensureLocalizedQuiz,
+  ensureLocalizedQuizResult,
+  ensureLocalizedBridge,
+  ensureLocalizedMarksGuide,
+  ensureLocalizedTeachBack
+} from './utils/clientTranslator';
 
 const BASE_URL = '/api';
 
@@ -146,7 +156,8 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params)
     });
-    return res.json();
+    const data = await res.json();
+    return ensureLocalizedLesson(data, params.language || 'en');
   },
 
   async askDoubt(params: {
@@ -161,13 +172,21 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params)
     });
-    return res.json();
+    const data = await res.json();
+    const targetLang = params.language || 'en';
+    if (targetLang !== 'en' && data?.text && !hasTargetScript(data.text, targetLang)) {
+      try {
+        data.text = await translateTextViaBrowser(data.text, targetLang);
+      } catch {}
+    }
+    return data;
   },
 
   async getQuiz(topic: string, subject = 'General Academics', language = 'en', documentId?: string | null, userId = 'guest'): Promise<QuizData> {
     const docParam = documentId ? `&document_id=${encodeURIComponent(documentId)}` : '';
     const res = await fetch(`${BASE_URL}/assessments/quiz?topic=${encodeURIComponent(topic)}&subject=${encodeURIComponent(subject)}&language=${language}&user_id=${encodeURIComponent(userId)}${docParam}`);
-    return res.json();
+    const data = await res.json();
+    return ensureLocalizedQuiz(data, language);
   },
 
   async evaluateQuiz(payload: {
@@ -184,7 +203,8 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
-    return res.json();
+    const data = await res.json();
+    return ensureLocalizedQuizResult(data, payload.language || 'en');
   },
 
   async evaluateTeachBack(payload: {
@@ -200,13 +220,15 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
-    return res.json();
+    const data = await res.json();
+    return ensureLocalizedTeachBack(data, payload.input_language || 'en');
   },
 
   async getLanguageBridge(topic: string, regionalLang = 'kn', documentId?: string | null, userId = 'guest'): Promise<LanguageBridgeData> {
     const docParam = documentId ? `&document_id=${encodeURIComponent(documentId)}` : '';
     const res = await fetch(`${BASE_URL}/language-bridge?topic=${encodeURIComponent(topic)}&regional_language=${regionalLang}&user_id=${encodeURIComponent(userId)}${docParam}`);
-    return res.json();
+    const data = await res.json();
+    return ensureLocalizedBridge(data, regionalLang);
   },
 
   async getAnalytics(userId = 'guest'): Promise<AnalyticsSummary> {
@@ -226,7 +248,8 @@ export const api = {
 
   async getExamMarksGuide(topic: string, marks = 5, subject = 'General', language = 'en') {
     const res = await fetch(`${BASE_URL}/lessons/exam-marks-guide?topic=${encodeURIComponent(topic)}&marks=${marks}&subject=${encodeURIComponent(subject)}&language=${language}`);
-    return res.json();
+    const data = await res.json();
+    return ensureLocalizedMarksGuide(data, language);
   },
 
   async updateGeminiKey(apiKey: string) {
