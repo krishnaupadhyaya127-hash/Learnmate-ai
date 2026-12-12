@@ -1,23 +1,43 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { VisualConcept } from '../../types';
-import { Play, Pause, RotateCcw, Info, ExternalLink, ZoomIn, ZoomOut, Compass } from 'lucide-react';
+import { Play, Pause, RotateCcw, Info, ExternalLink, ZoomIn, ZoomOut, Compass, SkipBack, SkipForward, BarChart3, Cpu, Layers, Activity } from 'lucide-react';
+import { AdvancedChartView } from './AdvancedChartView';
+import { AlgorithmVisualizerView } from './AlgorithmVisualizerView';
 
 interface VisualSimulationProps {
   visual: VisualConcept;
   activeStep?: number;
+  onStepSelect?: (step: number) => void;
 }
 
-export const VisualSimulation: React.FC<VisualSimulationProps> = ({ visual, activeStep = 1 }) => {
+export const VisualSimulation: React.FC<VisualSimulationProps> = ({ visual, activeStep = 1, onStepSelect }) => {
   const [params, setParams] = useState<Record<string, any>>(visual.defaultParams || {});
-  const [isPlaying, setIsPlaying] = useState<boolean>(true);
+  const prefersReducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const [isPlaying, setIsPlaying] = useState<boolean>(!prefersReducedMotion);
   const [activeStepState, setActiveStepState] = useState<number>(activeStep);
   const [spatialZoom, setSpatialZoom] = useState<number>(1.0);
   const [tilt, setTilt] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
+  const availableViews = visual.availableViews && visual.availableViews.length > 0
+    ? visual.availableViews
+    : visual.algorithmMeta
+    ? ['algorithm', 'chart']
+    : visual.chartSpec
+    ? ['animation', 'chart']
+    : ['animation'];
+  const [activeView, setActiveView] = useState<string>(availableViews[0]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     setParams(visual.defaultParams || {});
     setActiveStepState(activeStep || 1);
+    const nextViews = visual.availableViews && visual.availableViews.length > 0
+      ? visual.availableViews
+      : visual.algorithmMeta
+      ? ['algorithm', 'chart']
+      : visual.chartSpec
+      ? ['animation', 'chart']
+      : ['animation'];
+    setActiveView(nextViews[0]);
   }, [visual, activeStep]);
 
   const handleParamChange = (name: string, val: any) => {
@@ -673,6 +693,207 @@ export const VisualSimulation: React.FC<VisualSimulationProps> = ({ visual, acti
         ctx.font = '12px sans-serif';
         ctx.fillText(`Frequency: ${freq} Hz | Amplitude: ${amp} px`, 30, 50);
 
+      } else if (visual.id === 'projectile_motion') {
+        const u = Number(params.velocity ?? 28);
+        const deg = Number(params.angle ?? 45);
+        const g = Number(params.gravity ?? 9.8);
+        const rad = (deg * Math.PI) / 180;
+        const tTotal = (2 * u * Math.sin(rad)) / g;
+        const range = (u * u * Math.sin(2 * rad)) / g;
+        const maxH = (u * u * Math.sin(rad) * Math.sin(rad)) / (2 * g);
+
+        if (isPlaying) t += 0.025;
+        const simT = (t % Math.max(0.5, tTotal + 0.6));
+        const clampedT = Math.min(simT, tTotal);
+
+        const padL = 45, padB = height - 40, usableW = width - 85, usableH = height - 80;
+        const scaleX = usableW / Math.max(range, 20);
+        const scaleY = usableH / Math.max(maxH * 1.25, 10);
+        const scale = Math.min(scaleX, scaleY);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, width, height);
+
+        // Ground
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(20, padB);
+        ctx.lineTo(width - 20, padB);
+        ctx.stroke();
+
+        // Full parabolic trajectory
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let i = 0; i <= 40; i++) {
+          const ti = (i / 40) * tTotal;
+          const px = padL + u * Math.cos(rad) * ti * scale;
+          const py = padB - (u * Math.sin(rad) * ti - 0.5 * g * ti * ti) * scale;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Peak marker
+        const peakX = padL + (range / 2) * scale;
+        const peakY = padB - maxH * scale;
+        ctx.strokeStyle = '#a855f7';
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(peakX, padB);
+        ctx.lineTo(peakX, peakY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#e9d5ff';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.fillText(`H = ${maxH.toFixed(1)}m`, peakX + 6, peakY + 4);
+
+        // Moving projectile
+        const bx = padL + u * Math.cos(rad) * clampedT * scale;
+        const by = padB - Math.max(0, u * Math.sin(rad) * clampedT - 0.5 * g * clampedT * clampedT) * scale;
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(bx, by, 8, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Velocity vectors vx (green) & vy (pink)
+        const vx = u * Math.cos(rad);
+        const vy = u * Math.sin(rad) - g * clampedT;
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx + vx * 0.9, by);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#fb7185';
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx, by - vy * 0.9);
+        ctx.stroke();
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(`Projectile Motion · R = ${range.toFixed(1)}m · T = ${tTotal.toFixed(2)}s`, 24, 26);
+
+      } else if (visual.id === 'blood_circulation') {
+        const bpm = Number(params.heartRate ?? 72);
+        if (isPlaying) t += 0.012 * (bpm / 72);
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(0, 0, width, height);
+
+        const cx = width / 2;
+        const cy = height / 2 + 5;
+
+        // Lungs box (top)
+        ctx.fillStyle = '#e0f2fe';
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(cx - 85, 16, 170, 42, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#0369a1';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('LUNGS (O₂ In / CO₂ Out)', cx, 42);
+
+        // Body Tissues box (bottom)
+        ctx.fillStyle = '#fef2f2';
+        ctx.strokeStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.roundRect(cx - 95, height - 56, 190, 40, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#991b1b';
+        ctx.fillText('BODY TISSUES (Systemic)', cx, height - 31);
+
+        // 4-Chamber Heart Center
+        const chambers = [
+          { x: cx - 58, y: cy - 42, w: 54, h: 38, label: 'RA', fill: '#dbeafe', stroke: '#2563eb' },
+          { x: cx - 58, y: cy + 2, w: 54, h: 40, label: 'RV', fill: '#bfdbfe', stroke: '#1d4ed8' },
+          { x: cx + 4, y: cy - 42, w: 54, h: 38, label: 'LA', fill: '#fee2e2', stroke: '#dc2626' },
+          { x: cx + 4, y: cy + 2, w: 54, h: 40, label: 'LV', fill: '#fecaca', stroke: '#b91c1c' }
+        ];
+        chambers.forEach((c, idx) => {
+          const isHi = (activeStepState === 1 && idx < 2) || (activeStepState === 3 && idx >= 2);
+          ctx.fillStyle = c.fill;
+          ctx.strokeStyle = c.stroke;
+          ctx.lineWidth = isHi ? 3 : 1.8;
+          ctx.beginPath();
+          ctx.roundRect(c.x, c.y, c.w, c.h, 8);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#0f172a';
+          ctx.font = 'bold 12px sans-serif';
+          ctx.fillText(c.label, c.x + c.w / 2, c.y + c.h / 2 + 4);
+        });
+
+        // Pulmonary & Systemic Loops
+        ctx.lineWidth = 4;
+        // Right Heart -> Lungs (Deoxygenated blue)
+        ctx.strokeStyle = '#3b82f6';
+        ctx.beginPath();
+        ctx.moveTo(cx - 58, cy + 20);
+        ctx.lineTo(cx - 125, cy + 20);
+        ctx.lineTo(cx - 125, 37);
+        ctx.lineTo(cx - 85, 37);
+        ctx.stroke();
+
+        // Lungs -> Left Heart (Oxygenated red)
+        ctx.strokeStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.moveTo(cx + 85, 37);
+        ctx.lineTo(cx + 125, 37);
+        ctx.lineTo(cx + 125, cy - 22);
+        ctx.lineTo(cx + 58, cy - 22);
+        ctx.stroke();
+
+        // LV -> Body (Aorta red)
+        ctx.strokeStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.moveTo(cx + 58, cy + 22);
+        ctx.lineTo(cx + 135, cy + 22);
+        ctx.lineTo(cx + 135, height - 36);
+        ctx.lineTo(cx + 95, height - 36);
+        ctx.stroke();
+
+        // Body -> RA (Vena Cava blue)
+        ctx.strokeStyle = '#3b82f6';
+        ctx.beginPath();
+        ctx.moveTo(cx - 95, height - 36);
+        ctx.lineTo(cx - 135, height - 36);
+        ctx.lineTo(cx - 135, cy - 22);
+        ctx.lineTo(cx - 58, cy - 22);
+        ctx.stroke();
+
+        // Animated blood cells
+        const phase = t % 1;
+        const drawCell = (x: number, y: number, col: string) => {
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+        };
+        drawCell(cx - 125, cy + 20 - phase * (cy - 17), '#1d4ed8');
+        drawCell(cx + 125, 37 + phase * (cy - 59), '#dc2626');
+        drawCell(cx + 135, cy + 22 + phase * (height - 58 - cy), '#dc2626');
+        drawCell(cx - 135, height - 36 - phase * (height - 14 - cy), '#1d4ed8');
+
+        ctx.fillStyle = '#334155';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(`Heart Rate: ${bpm} BPM`, 16, 24);
+        ctx.fillStyle = '#dc2626';
+        ctx.fillText('● Oxygenated', 16, 42);
+        ctx.fillStyle = '#2563eb';
+        ctx.fillText('● Deoxygenated', 16, 58);
+
       } else {
         // --- INTELLIGENT MULTI-FAMILY VISUALIZATION RENDERER ---
         const zoom = Number(params.zoom ?? 1.0);
@@ -827,7 +1048,208 @@ export const VisualSimulation: React.FC<VisualSimulationProps> = ({ visual, acti
           }
           ctx.stroke();
           drawLabel('Input / Independent Variable', width / 2, height - 18, 220, '#475569', '11px sans-serif');
-        } else {
+        } else if (visual.id === 'projectile_motion') {
+        const u = Number(params.velocity ?? 28);
+        const deg = Number(params.angle ?? 45);
+        const g = Number(params.gravity ?? 9.8);
+        const rad = (deg * Math.PI) / 180;
+        const tTotal = (2 * u * Math.sin(rad)) / g;
+        const range = (u * u * Math.sin(2 * rad)) / g;
+        const maxH = (u * u * Math.sin(rad) * Math.sin(rad)) / (2 * g);
+
+        if (isPlaying) t += 0.025;
+        const simT = (t % Math.max(0.5, tTotal + 0.6));
+        const clampedT = Math.min(simT, tTotal);
+
+        const padL = 45, padB = height - 40, usableW = width - 85, usableH = height - 80;
+        const scaleX = usableW / Math.max(range, 20);
+        const scaleY = usableH / Math.max(maxH * 1.25, 10);
+        const scale = Math.min(scaleX, scaleY);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, width, height);
+
+        // Ground
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(20, padB);
+        ctx.lineTo(width - 20, padB);
+        ctx.stroke();
+
+        // Full parabolic trajectory
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let i = 0; i <= 40; i++) {
+          const ti = (i / 40) * tTotal;
+          const px = padL + u * Math.cos(rad) * ti * scale;
+          const py = padB - (u * Math.sin(rad) * ti - 0.5 * g * ti * ti) * scale;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Peak marker
+        const peakX = padL + (range / 2) * scale;
+        const peakY = padB - maxH * scale;
+        ctx.strokeStyle = '#a855f7';
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(peakX, padB);
+        ctx.lineTo(peakX, peakY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#e9d5ff';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.fillText(`H = ${maxH.toFixed(1)}m`, peakX + 6, peakY + 4);
+
+        // Moving projectile
+        const bx = padL + u * Math.cos(rad) * clampedT * scale;
+        const by = padB - Math.max(0, u * Math.sin(rad) * clampedT - 0.5 * g * clampedT * clampedT) * scale;
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(bx, by, 8, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Velocity vectors vx (green) & vy (pink)
+        const vx = u * Math.cos(rad);
+        const vy = u * Math.sin(rad) - g * clampedT;
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx + vx * 0.9, by);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#fb7185';
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx, by - vy * 0.9);
+        ctx.stroke();
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(`Projectile Motion · R = ${range.toFixed(1)}m · T = ${tTotal.toFixed(2)}s`, 24, 26);
+
+      } else if (visual.id === 'blood_circulation') {
+        const bpm = Number(params.heartRate ?? 72);
+        if (isPlaying) t += 0.012 * (bpm / 72);
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(0, 0, width, height);
+
+        const cx = width / 2;
+        const cy = height / 2 + 5;
+
+        // Lungs box (top)
+        ctx.fillStyle = '#e0f2fe';
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(cx - 85, 16, 170, 42, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#0369a1';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('LUNGS (O₂ In / CO₂ Out)', cx, 42);
+
+        // Body Tissues box (bottom)
+        ctx.fillStyle = '#fef2f2';
+        ctx.strokeStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.roundRect(cx - 95, height - 56, 190, 40, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#991b1b';
+        ctx.fillText('BODY TISSUES (Systemic)', cx, height - 31);
+
+        // 4-Chamber Heart Center
+        const chambers = [
+          { x: cx - 58, y: cy - 42, w: 54, h: 38, label: 'RA', fill: '#dbeafe', stroke: '#2563eb' },
+          { x: cx - 58, y: cy + 2, w: 54, h: 40, label: 'RV', fill: '#bfdbfe', stroke: '#1d4ed8' },
+          { x: cx + 4, y: cy - 42, w: 54, h: 38, label: 'LA', fill: '#fee2e2', stroke: '#dc2626' },
+          { x: cx + 4, y: cy + 2, w: 54, h: 40, label: 'LV', fill: '#fecaca', stroke: '#b91c1c' }
+        ];
+        chambers.forEach((c, idx) => {
+          const isHi = (activeStepState === 1 && idx < 2) || (activeStepState === 3 && idx >= 2);
+          ctx.fillStyle = c.fill;
+          ctx.strokeStyle = c.stroke;
+          ctx.lineWidth = isHi ? 3 : 1.8;
+          ctx.beginPath();
+          ctx.roundRect(c.x, c.y, c.w, c.h, 8);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#0f172a';
+          ctx.font = 'bold 12px sans-serif';
+          ctx.fillText(c.label, c.x + c.w / 2, c.y + c.h / 2 + 4);
+        });
+
+        // Pulmonary & Systemic Loops
+        ctx.lineWidth = 4;
+        // Right Heart -> Lungs (Deoxygenated blue)
+        ctx.strokeStyle = '#3b82f6';
+        ctx.beginPath();
+        ctx.moveTo(cx - 58, cy + 20);
+        ctx.lineTo(cx - 125, cy + 20);
+        ctx.lineTo(cx - 125, 37);
+        ctx.lineTo(cx - 85, 37);
+        ctx.stroke();
+
+        // Lungs -> Left Heart (Oxygenated red)
+        ctx.strokeStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.moveTo(cx + 85, 37);
+        ctx.lineTo(cx + 125, 37);
+        ctx.lineTo(cx + 125, cy - 22);
+        ctx.lineTo(cx + 58, cy - 22);
+        ctx.stroke();
+
+        // LV -> Body (Aorta red)
+        ctx.strokeStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.moveTo(cx + 58, cy + 22);
+        ctx.lineTo(cx + 135, cy + 22);
+        ctx.lineTo(cx + 135, height - 36);
+        ctx.lineTo(cx + 95, height - 36);
+        ctx.stroke();
+
+        // Body -> RA (Vena Cava blue)
+        ctx.strokeStyle = '#3b82f6';
+        ctx.beginPath();
+        ctx.moveTo(cx - 95, height - 36);
+        ctx.lineTo(cx - 135, height - 36);
+        ctx.lineTo(cx - 135, cy - 22);
+        ctx.lineTo(cx - 58, cy - 22);
+        ctx.stroke();
+
+        // Animated blood cells
+        const phase = t % 1;
+        const drawCell = (x: number, y: number, col: string) => {
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+        };
+        drawCell(cx - 125, cy + 20 - phase * (cy - 17), '#1d4ed8');
+        drawCell(cx + 125, 37 + phase * (cy - 59), '#dc2626');
+        drawCell(cx + 135, cy + 22 + phase * (height - 58 - cy), '#dc2626');
+        drawCell(cx - 135, height - 36 - phase * (height - 14 - cy), '#1d4ed8');
+
+        ctx.fillStyle = '#334155';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(`Heart Rate: ${bpm} BPM`, 16, 24);
+        ctx.fillStyle = '#dc2626';
+        ctx.fillText('● Oxygenated', 16, 42);
+        ctx.fillStyle = '#2563eb';
+        ctx.fillText('● Deoxygenated', 16, 58);
+
+      } else {
           // CONCEPT MIND MAP (Radial Topic Overview)
           drawLabel(`Concept Map: ${vData.centerTopic.slice(0, 36)}`, width / 2, 26, width - 40, '#0f766e', 'bold 13px sans-serif');
           const cx = width / 2;
@@ -880,98 +1302,168 @@ export const VisualSimulation: React.FC<VisualSimulationProps> = ({ visual, acti
 
     render();
     return () => cancelAnimationFrame(animId);
-  }, [visual, params, isPlaying]);
+  }, [visual, params, isPlaying, activeView, activeStepState]);
+
+  const stepCount = visual.explanationSteps?.length || 1;
+  const goToStep = (nextStep: number) => {
+    const clamped = Math.max(1, Math.min(stepCount, nextStep));
+    setActiveStepState(clamped);
+    handleParamChange('activeStage', clamped);
+    onStepSelect?.(clamped);
+  };
+
+  const viewIcon = (v: string) => {
+    if (v === 'chart') return <BarChart3 className="w-3.5 h-3.5" />;
+    if (v === 'algorithm') return <Cpu className="w-3.5 h-3.5" />;
+    if (v === 'diagram') return <Layers className="w-3.5 h-3.5" />;
+    return <Activity className="w-3.5 h-3.5" />;
+  };
 
   return (
     <div className="glass-card overflow-hidden flex flex-col h-full">
       {/* Liquid Glass Visual Header */}
-      <div className="px-5 py-4 border-b border-slate-200/70 flex items-center justify-between bg-white/60 backdrop-blur-md">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-indigo-50 text-primary-700 border border-indigo-200/80">
-              {visual.subject}
-            </span>
-            <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
-              <Compass className="w-3 h-3 text-teal-600" /> Spatial Visual Intelligence
-            </span>
+      <div className="px-5 py-4 border-b border-slate-200/70 flex flex-col gap-3 bg-white/60 backdrop-blur-md">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-indigo-50 text-primary-700 border border-indigo-200/80">
+                {visual.subject}
+              </span>
+              <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
+                <Compass className="w-3 h-3 text-teal-600" /> Spatial Visual Intelligence
+              </span>
+            </div>
+            <h3 className="font-extrabold text-slate-900 text-base mt-1">{visual.title}</h3>
           </div>
-          <h3 className="font-extrabold text-slate-900 text-base mt-1">{visual.title}</h3>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => goToStep(activeStepState - 1)}
+              disabled={activeStepState <= 1}
+              className="p-2 rounded-xl bg-white/90 border border-slate-200 text-slate-700 hover:text-primary-600 disabled:opacity-40 transition-all shadow-2xs"
+              title="Previous Visual Stage"
+            >
+              <SkipBack className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsPlaying(!isPlaying)}
+              className="p-2 rounded-xl bg-white/90 border border-slate-200 text-slate-700 hover:text-primary-600 hover:border-primary-300 transition-all shadow-2xs"
+              title={isPlaying ? "Pause" : "Play"}
+            >
+              {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => goToStep(activeStepState + 1)}
+              disabled={activeStepState >= stepCount}
+              className="p-2 rounded-xl bg-white/90 border border-slate-200 text-slate-700 hover:text-primary-600 disabled:opacity-40 transition-all shadow-2xs"
+              title="Next Visual Stage"
+            >
+              <SkipForward className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setParams(visual.defaultParams || {});
+                setSpatialZoom(1.0);
+                setTilt({ rx: 0, ry: 0 });
+                goToStep(1);
+              }}
+              className="p-2 rounded-xl bg-white/90 border border-slate-200 text-slate-700 hover:text-primary-600 transition-all shadow-2xs"
+              title="Reset Spatial View & Parameters"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => setIsPlaying(!isPlaying)}
-            className="p-2 rounded-xl bg-white/90 border border-slate-200 text-slate-700 hover:text-primary-600 hover:border-primary-300 transition-all shadow-2xs"
-            title={isPlaying ? "Pause" : "Play"}
-          >
-            {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-          </button>
-          <button
-            onClick={() => {
-              setParams(visual.defaultParams || {});
-              setSpatialZoom(1.0);
-              setTilt({ rx: 0, ry: 0 });
-            }}
-            className="p-2 rounded-xl bg-white/90 border border-slate-200 text-slate-700 hover:text-primary-600 transition-all shadow-2xs"
-            title="Reset Spatial View & Parameters"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Spatial 3D Depth Stage */}
-      <div
-        className="relative spatial-stage flex-1 min-h-[290px] flex items-center justify-center p-4 overflow-hidden"
-        onMouseMove={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          const nx = (e.clientX - rect.left) / rect.width - 0.5;
-          const ny = (e.clientY - rect.top) / rect.height - 0.5;
-          setTilt({ rx: -ny * 4, ry: nx * 5 });
-        }}
-        onMouseLeave={() => setTilt({ rx: 0, ry: 0 })}
-      >
-        <div
-          className="w-full flex items-center justify-center transition-transform duration-200 ease-out"
-          style={{
-            transform: `perspective(1000px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) scale(${spatialZoom})`
-          }}
-        >
-          <canvas
-            ref={canvasRef}
-            width={540}
-            height={280}
-            className="w-full h-full max-h-[300px] rounded-2xl bg-white/95 shadow-2xl border border-white/30 object-contain"
-          />
-        </div>
-
-        {visual.formula && (
-          <div className="absolute top-3 right-3 spatial-dock px-3 py-1.5 text-xs font-mono font-bold text-cyan-200 max-w-[220px] truncate">
-            {visual.formula}
+        {/* Concept-Relevant View Mode Selector */}
+        {availableViews.length > 1 && (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {availableViews.map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setActiveView(v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold capitalize transition-all ${
+                  activeView === v
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'bg-white/80 text-slate-600 border border-slate-200 hover:bg-indigo-50'
+                }`}
+              >
+                {viewIcon(v)}
+                {v} View
+              </button>
+            ))}
           </div>
         )}
-
-        {/* Floating Spatial Zoom & Exploration Dock */}
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 spatial-dock px-3 py-1.5 flex items-center gap-2 text-[11px] font-semibold">
-          <button
-            type="button"
-            onClick={() => setSpatialZoom(z => Math.max(0.85, Number((z - 0.1).toFixed(2))))}
-            className="p-1 rounded-lg hover:bg-white/15 text-slate-200 transition-colors"
-            title="Zoom Out"
-          >
-            <ZoomOut className="w-3.5 h-3.5" />
-          </button>
-          <span className="text-cyan-200 font-mono min-w-[40px] text-center">{Math.round(spatialZoom * 100)}%</span>
-          <button
-            type="button"
-            onClick={() => setSpatialZoom(z => Math.min(1.25, Number((z + 0.1).toFixed(2))))}
-            className="p-1 rounded-lg hover:bg-white/15 text-slate-200 transition-colors"
-            title="Zoom In"
-          >
-            <ZoomIn className="w-3.5 h-3.5" />
-          </button>
-        </div>
       </div>
+
+      {/* Main Visual Stage: Algorithm / Chart / Spatial Canvas */}
+      {activeView === 'algorithm' && visual.algorithmMeta ? (
+        <div className="p-4 bg-slate-50/60 flex-1">
+          <AlgorithmVisualizerView visual={visual} onStepChange={(idx) => goToStep(idx + 1)} />
+        </div>
+      ) : activeView === 'chart' ? (
+        <div className="p-4 bg-slate-50/60 flex-1">
+          <AdvancedChartView visual={visual} params={params} />
+        </div>
+      ) : (
+        <div
+          className="relative spatial-stage flex-1 min-h-[290px] flex items-center justify-center p-4 overflow-hidden"
+          onMouseMove={(e) => {
+            if (prefersReducedMotion) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const nx = (e.clientX - rect.left) / rect.width - 0.5;
+            const ny = (e.clientY - rect.top) / rect.height - 0.5;
+            setTilt({ rx: -ny * 4, ry: nx * 5 });
+          }}
+          onMouseLeave={() => setTilt({ rx: 0, ry: 0 })}
+        >
+          <div
+            className="w-full flex items-center justify-center transition-transform duration-200 ease-out"
+            style={{
+              transform: `perspective(1000px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) scale(${spatialZoom})`
+            }}
+          >
+            <canvas
+              ref={canvasRef}
+              width={540}
+              height={280}
+              className="w-full h-full max-h-[300px] rounded-2xl bg-white/95 shadow-2xl border border-white/30 object-contain"
+            />
+          </div>
+
+          {visual.formula && (
+            <div className="absolute top-3 right-3 spatial-dock px-3 py-1.5 text-xs font-mono font-bold text-cyan-200 max-w-[220px] truncate">
+              {visual.formula}
+            </div>
+          )}
+
+          {/* Floating Spatial Zoom & Exploration Dock */}
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 spatial-dock px-3 py-1.5 flex items-center gap-2 text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setSpatialZoom(z => Math.max(0.85, Number((z - 0.1).toFixed(2))))}
+              className="p-1 rounded-lg hover:bg-white/15 text-slate-200 transition-colors"
+              title="Zoom Out"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <span className="text-cyan-200 font-mono min-w-[40px] text-center">{Math.round(spatialZoom * 100)}%</span>
+            <button
+              type="button"
+              onClick={() => setSpatialZoom(z => Math.min(1.25, Number((z + 0.1).toFixed(2))))}
+              className="p-1 rounded-lg hover:bg-white/15 text-slate-200 transition-colors"
+              title="Zoom In"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Interactive Parameter Controls */}
       {visual.paramControls && visual.paramControls.length > 0 && (

@@ -15,6 +15,16 @@ export interface StudentProfile {
   isOnboarded?: boolean;
 }
 
+export interface SourceCitation {
+  chunkId: string;
+  documentId: string;
+  documentTitle: string;
+  pageNumber: number;
+  sectionHeading: string;
+  score: number;
+  label: string;
+}
+
 export interface DocumentItem {
   id: string;
   userId: string;
@@ -22,6 +32,8 @@ export interface DocumentItem {
   filename: string;
   filetype: string;
   wordCount: number;
+  indexingStatus?: string;
+  chunkCount?: number;
   chapters: Array<{ chapter: string; topics: string[] }>;
   createdAt: string;
 }
@@ -48,6 +60,29 @@ export interface VisualConcept {
   title: string;
   subject: string;
   type: string;
+  availableViews?: string[];
+  isIllustrative?: boolean;
+  chartSpec?: {
+    kind: string;
+    title?: string;
+    xLabel?: string;
+    yLabel?: string;
+    data?: Array<{ label: string; value: number }>;
+  };
+  algorithmMeta?: {
+    algorithmKey: string;
+    name: string;
+    category: string;
+    defaultInput: number[];
+    defaultTarget?: number;
+    complexity: {
+      best: string;
+      average: string;
+      worst: string;
+      space: string;
+    };
+    pseudocode: string[];
+  };
   description: string;
   formula: string;
   defaultParams: Record<string, any>;
@@ -77,6 +112,7 @@ export interface LessonData {
   checkQuestion?: string;
   followUpSuggestions: string[];
   visual: VisualConcept;
+  sources?: SourceCitation[];
   provider: string;
   createdAt: string;
 }

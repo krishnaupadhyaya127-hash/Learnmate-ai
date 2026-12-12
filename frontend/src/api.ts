@@ -69,8 +69,15 @@ export const api = {
     return res.json();
   },
 
-  async getDocument(docId: string): Promise<DocumentItem> {
-    const res = await fetch(`${BASE_URL}/documents/${docId}`);
+  async getDocument(docId: string, userId = 'guest'): Promise<DocumentItem> {
+    const res = await fetch(`${BASE_URL}/documents/${docId}?user_id=${encodeURIComponent(userId)}`);
+    return res.json();
+  },
+
+  async deleteDocument(docId: string, userId = 'guest'): Promise<{ deleted: boolean; chunksRemoved?: number }> {
+    const res = await fetch(`${BASE_URL}/documents/${docId}?user_id=${encodeURIComponent(userId)}`, {
+      method: 'DELETE'
+    });
     return res.json();
   },
 

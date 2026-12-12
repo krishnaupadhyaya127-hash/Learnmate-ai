@@ -22,6 +22,8 @@ from backend.services.revision_service import revision_service
 from backend.services.knowledge_map_service import knowledge_map_service
 from backend.services.speech_service import speech_service
 from backend.services.marks_guide_service import marks_guide_service
+from backend.services.vector_store_service import vector_store_service
+from backend.services.embedding_service import embedding_service
 
 init_db()
 
@@ -80,6 +82,7 @@ class TeachBackRequest(BaseModel):
     subject: str
     student_explanation: str
     input_language: str = "en"
+    document_id: Optional[str] = None
 
 class ApiKeyRequest(BaseModel):
     api_key: str
@@ -316,6 +319,20 @@ def get_document(doc_id: str, user_id: Optional[str] = None):
         raise HTTPException(status_code=404, detail="Document not found")
     return doc
 
+@app.delete("/api/documents/{doc_id}")
+def delete_document(doc_id: str, user_id: str = Query(...)):
+    res = document_service.delete_document(doc_id, user_id=user_id)
+    if not res.get("deleted"):
+        raise HTTPException(status_code=404, detail=res.get("reason", "Document not found or unauthorized"))
+    return res
+
+@app.get("/api/rag/status")
+def get_rag_status():
+    return {
+        "index": vector_store_service.get_index_info(),
+        "embeddingProvider": embedding_service.get_active_provider_info()
+    }
+
 @app.post("/api/documents/upload")
 async def upload_document(
     files: Optional[List[UploadFile]] = File(None),
@@ -414,7 +431,8 @@ def evaluate_teach_back(req: TeachBackRequest):
         topic=req.topic,
         subject=req.subject,
         student_explanation=req.student_explanation,
-        input_language=req.input_language
+        input_language=req.input_language,
+        document_id=req.document_id
     )
 
 # --- Language Bridge ---
@@ -470,6 +488,7 @@ def update_gemini_key(req: ApiKeyRequest):
     ai_teaching_service.set_api_key(req.api_key)
     teach_back_service.set_api_key(req.api_key)
     document_service.set_api_key(req.api_key)
+    embedding_service.set_api_key(req.api_key)
     return {"status": "success", "geminiActive": ai_teaching_service.is_gemini_active()}
 
 # --- Download Pitch Deck PDF ---

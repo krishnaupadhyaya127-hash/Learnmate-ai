@@ -342,13 +342,46 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                       </div>
                     </div>
 
+                    {/* Traceable RAG Source Citations */}
+                    {lesson.sources && lesson.sources.length > 0 && (
+                      <div className="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200/70 space-y-1.5">
+                        <div className="text-[10px] font-extrabold uppercase tracking-wider text-primary-700 flex items-center gap-1.5">
+                          <Bookmark className="w-3 h-3" />
+                          <span>Grounded Source References</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {lesson.sources.slice(0, 4).map((src, idx) => (
+                            <span
+                              key={idx}
+                              className="text-[11px] font-semibold px-2.5 py-1 rounded-xl bg-white border border-indigo-200/80 text-slate-700 shadow-2xs"
+                            >
+                              Source: {src.label}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Main Markdown Lesson Body */}
                     <div className="prose prose-slate prose-sm max-w-none text-slate-800 leading-relaxed space-y-4">
                       {lesson.content.split('\n\n').map((paragraph, pIdx) => {
                         if (paragraph.startsWith('### ')) {
+                          const totalSteps = Math.max(1, lesson.visual?.explanationSteps?.length || 1);
+                          const mappedStep = ((pIdx % totalSteps) + 1);
+                          const isSynced = activeVisualStep === mappedStep;
                           return (
-                            <h3 key={pIdx} className="text-base font-black text-slate-900 border-b border-slate-100 pb-1.5 pt-2">
-                              {paragraph.replace('### ', '')}
+                            <h3
+                              key={pIdx}
+                              onClick={() => setActiveVisualStep(mappedStep)}
+                              title="Click to synchronize with visual stage"
+                              className={`text-base font-black border-b pb-1.5 pt-2 cursor-pointer transition-colors flex items-center justify-between gap-2 ${
+                                isSynced ? 'text-indigo-700 border-indigo-200' : 'text-slate-900 border-slate-100 hover:text-indigo-600'
+                              }`}
+                            >
+                              <span>{paragraph.replace('### ', '')}</span>
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isSynced ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-500'}`}>
+                                Visual Stage {mappedStep}
+                              </span>
                             </h3>
                           );
                         }
@@ -583,6 +616,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             <VisualSimulation
               visual={lesson.visual}
               activeStep={activeVisualStep}
+              onStepSelect={setActiveVisualStep}
             />
           ) : (
             <div className="bg-white rounded-3xl p-8 border border-slate-200 text-center text-slate-400">

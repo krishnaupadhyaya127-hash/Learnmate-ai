@@ -3,21 +3,25 @@ from typing import Dict, Any, List, Optional
 from backend.database import get_connection
 from backend.services.document_service import document_service
 from backend.services.translation_service import translation_service
+from backend.services.rag_service import rag_service
 
 
 class LanguageBridgeService:
     """
     Rebuilt Language Bridge Service:
     Extracts actual technical terms, definitions, and key points from the student's
-    uploaded material / active lesson and bridges them between their mother tongue
-    and formal academic English. Zero static demo data.
+    uploaded material / active lesson via Hybrid RAG and bridges them between their
+    mother tongue and formal academic English. Zero static demo data.
     """
 
-    def _resolve_source_text(self, topic: str, user_id: str, document_id: Optional[str]) -> str:
+    def _resolve_source_with_citations(self, topic: str, user_id: str, document_id: Optional[str]):
         if document_id:
+            rag_res = rag_service.retrieve(query=topic, user_id=user_id, document_id=document_id, top_k=5, include_system=True)
+            if rag_res.get("contextText"):
+                return rag_res["contextText"][:6000], rag_res.get("citations", [])
             doc = document_service.get_document(document_id, user_id=user_id)
             if doc and doc.get("extractedText"):
-                return doc["extractedText"][:6000]
+                return doc["extractedText"][:6000], []
 
         conn = get_connection()
         cursor = conn.cursor()
@@ -30,13 +34,20 @@ class LanguageBridgeService:
 
         if row:
             if row["document_id"]:
+                rag_res = rag_service.retrieve(query=topic, user_id=user_id, document_id=row["document_id"], top_k=5, include_system=True)
+                if rag_res.get("contextText"):
+                    return rag_res["contextText"][:6000], rag_res.get("citations", [])
                 doc = document_service.get_document(row["document_id"], user_id=user_id)
                 if doc and doc.get("extractedText"):
-                    return doc["extractedText"][:6000]
+                    return doc["extractedText"][:6000], []
             if row["content"]:
-                return row["content"][:6000]
+                return row["content"][:6000], []
 
-        return ""
+        rag_res = rag_service.retrieve(query=topic, user_id=user_id, top_k=4, include_system=False)
+        if rag_res.get("hasRelevantContent"):
+            return rag_res["contextText"][:6000], rag_res.get("citations", [])
+
+        return "", []
 
     def _extract_terms_and_definitions(self, topic: str, source_text: str) -> List[Dict[str, str]]:
         """Extracts real technical terms and definitions from the uploaded text."""
@@ -101,7 +112,7 @@ class LanguageBridgeService:
         user_id: str = "guest"
     ) -> Dict[str, Any]:
         """Builds a personalized Language Bridge directly from the student's uploaded material."""
-        source_text = self._resolve_source_text(topic, user_id, document_id)
+        source_text, citations = self._resolve_source_with_citations(topic, user_id, document_id)
 
         if not source_text and (not topic or not topic.strip() or topic == "No Topic Selected"):
             return {
@@ -111,6 +122,7 @@ class LanguageBridgeService:
                 "requiresMaterial": True,
                 "bilingualGlossary": [],
                 "sentenceTemplates": [],
+                "sources": [],
                 "bridgePrompt": "Please upload your study notes or open a lesson first to build your personalized Language Bridge."
             }
 
@@ -174,6 +186,7 @@ class LanguageBridgeService:
             "domain": topic,
             "bilingualGlossary": bilingual_glossary,
             "sentenceTemplates": sentence_templates,
+            "sources": citations,
             "bridgePrompt": bridge_prompt
         }
 

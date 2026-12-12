@@ -11,6 +11,14 @@ class VisualService:
                 "title": "Newton's Second Law: Force, Mass & Acceleration (F = ma)",
                 "subject": "Physics",
                 "type": "physics_simulation",
+                "availableViews": ["animation", "chart"],
+                "isIllustrative": True,
+                "chartSpec": {
+                    "kind": "newton_accel",
+                    "title": "Acceleration vs Applied Force (a = F / m)",
+                    "xLabel": "Force F (N)",
+                    "yLabel": "Acceleration a (m/s²)"
+                },
                 "description": "Interactive dynamics cart demonstrating how varying force and mass directly alters acceleration.",
                 "defaultParams": {"force": 20, "mass": 5, "friction": 0.1},
                 "paramControls": [
@@ -55,6 +63,14 @@ class VisualService:
                 "title": "Geometric Meaning of Derivative: Tangent Slope",
                 "subject": "Mathematics",
                 "type": "math_graph",
+                "availableViews": ["chart", "animation"],
+                "isIllustrative": True,
+                "chartSpec": {
+                    "kind": "derivative_tangent",
+                    "title": "f(x) = x² with Secant & Tangent Line",
+                    "xLabel": "x",
+                    "yLabel": "f(x) = x²"
+                },
                 "description": "Interactive graph of y = x^2 showing the secant line collapsing into the instantaneous tangent line as delta x approaches 0.",
                 "defaultParams": {"xVal": 2.0, "deltaX": 1.0},
                 "paramControls": [
@@ -78,6 +94,14 @@ class VisualService:
                 "title": "Quadratic Parabola: f(x) = ax² + bx + c",
                 "subject": "Mathematics",
                 "type": "math_graph",
+                "availableViews": ["chart", "animation"],
+                "isIllustrative": True,
+                "chartSpec": {
+                    "kind": "quadratic",
+                    "title": "Quadratic Curve f(x) = ax² + bx + c",
+                    "xLabel": "x",
+                    "yLabel": "f(x)"
+                },
                 "description": "Adjust polynomial coefficients to see vertex, roots, axis of symmetry and concavity shift in real-time.",
                 "defaultParams": {"a": 1, "b": -2, "c": -3},
                 "paramControls": [
@@ -97,10 +121,38 @@ class VisualService:
             },
             "sorting_algorithms": {
                 "id": "sorting_algorithms",
-                "title": "Interactive Sorting Visualizer (Bubble vs Merge Sort)",
+                "title": "Bubble Sort — Step-by-Step Algorithm Execution",
                 "subject": "Computer Science",
                 "type": "algorithm_visualizer",
-                "description": "Step-by-step array comparison, swaps, and divide-and-conquer recursion tree.",
+                "availableViews": ["algorithm", "chart"],
+                "isIllustrative": True,
+                "algorithmMeta": {
+                    "algorithmKey": "bubble_sort",
+                    "name": "Bubble Sort",
+                    "category": "Sorting",
+                    "defaultInput": [64, 34, 25, 12, 22, 11, 90],
+                    "complexity": {
+                        "best": "O(n)",
+                        "average": "O(n²)",
+                        "worst": "O(n²)",
+                        "space": "O(1)"
+                    },
+                    "pseudocode": [
+                        "for i = 0 to n - 2:",
+                        "  swapped = false",
+                        "  for j = 0 to n - i - 2:",
+                        "    if A[j] > A[j + 1]:",
+                        "      swap(A[j], A[j + 1]); swapped = true",
+                        "  if not swapped: break"
+                    ]
+                },
+                "chartSpec": {
+                    "kind": "complexity_comparison",
+                    "title": "Sorting Time Complexity Growth",
+                    "xLabel": "Input Size (n)",
+                    "yLabel": "Operations"
+                },
+                "description": "Step-by-step array comparison, swaps, pseudocode trace, and asymptotic complexity.",
                 "defaultParams": {"arraySize": 8, "speed": 1},
                 "paramControls": [
                     {"name": "arraySize", "label": "Number of Elements", "min": 5, "max": 12, "step": 1, "unit": ""},
@@ -143,6 +195,14 @@ class VisualService:
                 "title": "Ohm's Law & Circuit Analysis: Voltage, Current & Resistance",
                 "subject": "Physics / Electronics",
                 "type": "circuit_simulation",
+                "availableViews": ["animation", "chart"],
+                "isIllustrative": True,
+                "chartSpec": {
+                    "kind": "ohms_law_vi",
+                    "title": "Ohm's Law Characteristic Curve (I = V / R)",
+                    "xLabel": "Voltage V (Volts)",
+                    "yLabel": "Current I (Amperes)"
+                },
                 "description": "Interactive closed DC circuit demonstrating Ohm's Law (V = I * R). Adjust voltage and resistance to observe live current and electron flow.",
                 "defaultParams": {"voltage": 12, "resistance": 4},
                 "paramControls": [
@@ -166,6 +226,14 @@ class VisualService:
                 "title": "Photosynthesis & Cellular Energy Flow in Plants",
                 "subject": "Biology",
                 "type": "biology_model",
+                "availableViews": ["animation", "chart"],
+                "isIllustrative": True,
+                "chartSpec": {
+                    "kind": "photosynthesis_rate",
+                    "title": "Photosynthetic Rate vs Light Intensity (Illustrative Model)",
+                    "xLabel": "Light Intensity (%)",
+                    "yLabel": "Relative O₂ Evolution (%)"
+                },
                 "description": "Interactive cellular plant model showing chloroplast light absorption, water splitting, and glucose synthesis.",
                 "defaultParams": {"lightIntensity": 70, "co2Concentration": 50},
                 "paramControls": [
@@ -189,6 +257,14 @@ class VisualService:
                 "title": "Wave Motion & Optics: Frequency, Wavelength & Velocity",
                 "subject": "Physics",
                 "type": "wave_simulation",
+                "availableViews": ["animation", "chart"],
+                "isIllustrative": True,
+                "chartSpec": {
+                    "kind": "sine_wave",
+                    "title": "Transverse Wave y(x) = A sin(kx)",
+                    "xLabel": "Position x",
+                    "yLabel": "Displacement y"
+                },
                 "description": "Transverse wave oscillation demonstrating relationship between frequency (f), wavelength (λ), and wave speed (v = fλ).",
                 "defaultParams": {"frequency": 2, "amplitude": 30},
                 "paramControls": [
@@ -249,6 +325,60 @@ class VisualService:
                 "educationalVideos": [
                     {"title": "NPTEL: Research Methodology in Engineering", "source": "NPTEL", "url": "https://nptel.ac.in/courses/121106007"}
                 ]
+            },
+            "projectile_motion": {
+                "id": "projectile_motion",
+                "title": "Projectile Motion: Parabolic Trajectory, Range & Max Height",
+                "subject": "Physics",
+                "type": "projectile_simulation",
+                "availableViews": ["animation", "chart"],
+                "isIllustrative": True,
+                "chartSpec": {
+                    "kind": "projectile_trajectory",
+                    "title": "Parabolic Trajectory y(x) = x tanθ - gx² / (2u² cos²θ)",
+                    "xLabel": "Horizontal Distance x (m)",
+                    "yLabel": "Vertical Height y (m)"
+                },
+                "description": "Interactive 2D kinematics simulation showing horizontal (ux) and vertical (uy) velocity components under gravity.",
+                "defaultParams": {"velocity": 28, "angle": 45, "gravity": 9.8},
+                "paramControls": [
+                    {"name": "velocity", "label": "Launch Speed u", "min": 10, "max": 50, "step": 2, "unit": "m/s"},
+                    {"name": "angle", "label": "Launch Angle θ", "min": 15, "max": 75, "step": 5, "unit": "°"},
+                    {"name": "gravity", "label": "Gravity g", "min": 1.6, "max": 15.0, "step": 0.2, "unit": "m/s²"}
+                ],
+                "explanationSteps": [
+                    {"step": 1, "text": "Launch velocity u splits into horizontal ux = u cosθ (constant) and vertical uy = u sinθ.", "highlight": "launchVector"},
+                    {"step": 2, "text": "As the projectile rises, gravity decelerates vy until vy = 0 at Maximum Height H.", "highlight": "maxHeight"},
+                    {"step": 3, "text": "Horizontal velocity ux stays constant because no horizontal force acts (ignoring air drag).", "highlight": "trajectoryArc"},
+                    {"step": 4, "text": "The projectile lands at Range R = (u² sin 2θ) / g, maximized at θ = 45°.", "highlight": "rangeMarker"}
+                ],
+                "formula": "R = \\frac{u^2 \\sin(2\\theta)}{g}, \\quad H = \\frac{u^2 \\sin^2(\\theta)}{2g}, \\quad T = \\frac{2u \\sin(\\theta)}{g}",
+                "educationalVideos": [
+                    {"title": "Khan Academy: Projectile Motion & Kinematics", "source": "Khan Academy", "url": "https://www.khanacademy.org/science/physics/two-dimensional-motion"}
+                ]
+            },
+            "blood_circulation": {
+                "id": "blood_circulation",
+                "title": "Human Blood Circulation: Pulmonary & Systemic Double Loop",
+                "subject": "Biology",
+                "type": "blood_circulation",
+                "availableViews": ["animation", "diagram"],
+                "isIllustrative": True,
+                "description": "Labelled 4-chamber heart diagram with animated oxygenated (red) and deoxygenated (blue) blood flow across lungs and body tissues.",
+                "defaultParams": {"heartRate": 72},
+                "paramControls": [
+                    {"name": "heartRate", "label": "Heart Rate (BPM)", "min": 50, "max": 140, "step": 5, "unit": "bpm"}
+                ],
+                "explanationSteps": [
+                    {"step": 1, "text": "Deoxygenated blood from body tissues enters the Right Atrium via Vena Cava and moves to the Right Ventricle.", "highlight": "rightHeart"},
+                    {"step": 2, "text": "Right Ventricle pumps deoxygenated blood via Pulmonary Artery to the Lungs for gas exchange (CO₂ out, O₂ in).", "highlight": "lungs"},
+                    {"step": 3, "text": "Oxygen-rich blood returns via Pulmonary Vein into the Left Atrium and enters the Left Ventricle.", "highlight": "leftHeart"},
+                    {"step": 4, "text": "Left Ventricle pumps oxygenated blood through the Aorta to all body organs (Systemic Circulation).", "highlight": "systemicBody"}
+                ],
+                "formula": "\\text{Double Circulation} = \\text{Pulmonary Loop (Heart} \\leftrightarrow \\text{Lungs)} + \\text{Systemic Loop (Heart} \\leftrightarrow \\text{Body)}",
+                "educationalVideos": [
+                    {"title": "Khan Academy: Circulatory System & The Heart", "source": "Khan Academy", "url": "https://www.khanacademy.org/science/high-school-biology/hs-human-body-systems/hs-the-circulatory-and-respiratory-systems"}
+                ]
             }
         }
 
@@ -284,7 +414,252 @@ class VisualService:
             if len(comparisons) >= 4:
                 break
 
-        return {"nodes": nodes, "comparisons": comparisons, "clean_lines": clean_lines}
+        # Detect numeric data pairs (e.g. "Step 1: 40", "2020 - 85%", "Trial 1 = 12.5") for real source charts
+        data_points: List[Dict[str, Any]] = []
+        for cl in clean_lines:
+            m_num = re.match(r'^([A-Za-z0-9\s/\-\(\)]{2,24})[:=\-]\s*(-?\d+(?:\.\d+)?)', cl)
+            if m_num:
+                lbl = m_num.group(1).strip()
+                try:
+                    val = float(m_num.group(2))
+                    data_points.append({"label": lbl[:18], "value": val})
+                except ValueError:
+                    pass
+            if len(data_points) >= 8:
+                break
+
+        return {"nodes": nodes, "comparisons": comparisons, "clean_lines": clean_lines, "data_points": data_points}
+
+    def build_algorithm_visual(self, algo_key: str) -> Dict[str, Any]:
+        """Returns a complete algorithm visualizer spec with pseudocode, complexity, and default inputs."""
+        specs: Dict[str, Dict[str, Any]] = {
+            "bubble_sort": {
+                "name": "Bubble Sort",
+                "category": "Sorting",
+                "defaultInput": [64, 34, 25, 12, 22, 11, 90],
+                "complexity": {"best": "O(n)", "average": "O(n²)", "worst": "O(n²)", "space": "O(1)"},
+                "formula": "T(n) = \\frac{n(n-1)}{2} = O(n^2)",
+                "pseudocode": [
+                    "for i = 0 to n - 2:",
+                    "  swapped = false",
+                    "  for j = 0 to n - i - 2:",
+                    "    if A[j] > A[j + 1]:",
+                    "      swap(A[j], A[j + 1]); swapped = true",
+                    "  if not swapped: break"
+                ],
+                "steps": [
+                    {"step": 1, "text": "Start from index 0 and compare adjacent pairs A[j] and A[j+1].", "highlight": "compare"},
+                    {"step": 2, "text": "Swap whenever A[j] > A[j+1] so larger values bubble rightward.", "highlight": "swap"},
+                    {"step": 3, "text": "After each pass, the rightmost unsorted element is in its final sorted position.", "highlight": "sorted"},
+                    {"step": 4, "text": "Early exit if a full pass completes with zero swaps (Best Case O(n)).", "highlight": "complete"}
+                ]
+            },
+            "selection_sort": {
+                "name": "Selection Sort",
+                "category": "Sorting",
+                "defaultInput": [29, 10, 14, 37, 13, 25],
+                "complexity": {"best": "O(n²)", "average": "O(n²)", "worst": "O(n²)", "space": "O(1)"},
+                "formula": "T(n) = \\sum_{i=0}^{n-2} (n - 1 - i) = O(n^2)",
+                "pseudocode": [
+                    "for i = 0 to n - 2:",
+                    "  minIdx = i",
+                    "  for j = i + 1 to n - 1:",
+                    "    if A[j] < A[minIdx]: minIdx = j",
+                    "  swap(A[i], A[minIdx])"
+                ],
+                "steps": [
+                    {"step": 1, "text": "Assume the first unsorted index i holds the minimum value.", "highlight": "minIdx"},
+                    {"step": 2, "text": "Scan the remaining unsorted subarray to find the true minimum element.", "highlight": "scan"},
+                    {"step": 3, "text": "Swap the minimum element into position i, expanding the sorted prefix.", "highlight": "swap"}
+                ]
+            },
+            "insertion_sort": {
+                "name": "Insertion Sort",
+                "category": "Sorting",
+                "defaultInput": [12, 11, 13, 5, 6, 18],
+                "complexity": {"best": "O(n)", "average": "O(n²)", "worst": "O(n²)", "space": "O(1)"},
+                "formula": "T_{best}(n) = O(n), \\quad T_{worst}(n) = O(n^2)",
+                "pseudocode": [
+                    "for i = 1 to n - 1:",
+                    "  key = A[i]; j = i - 1",
+                    "  while j >= 0 and A[j] > key:",
+                    "    A[j + 1] = A[j]; j = j - 1",
+                    "  A[j + 1] = key"
+                ],
+                "steps": [
+                    {"step": 1, "text": "Pick key = A[i] from the unsorted portion.", "highlight": "key"},
+                    {"step": 2, "text": "Shift larger elements in the sorted prefix one slot to the right.", "highlight": "shift"},
+                    {"step": 3, "text": "Insert key into its correct sorted position.", "highlight": "insert"}
+                ]
+            },
+            "merge_sort": {
+                "name": "Merge Sort",
+                "category": "Sorting",
+                "defaultInput": [38, 27, 43, 3, 9, 82, 10],
+                "complexity": {"best": "O(n log n)", "average": "O(n log n)", "worst": "O(n log n)", "space": "O(n)"},
+                "formula": "T(n) = 2T(n/2) + O(n) = O(n \\log n)",
+                "pseudocode": [
+                    "mergeSort(A, l, r):",
+                    "  if l >= r: return",
+                    "  mid = (l + r) // 2",
+                    "  mergeSort(A, l, mid)",
+                    "  mergeSort(A, mid + 1, r)",
+                    "  merge(A, l, mid, r)"
+                ],
+                "steps": [
+                    {"step": 1, "text": "Divide the array recursively into halves until subarrays have size 1.", "highlight": "divide"},
+                    {"step": 2, "text": "Compare front elements of left and right sorted subarrays.", "highlight": "compare"},
+                    {"step": 3, "text": "Merge subarrays in sorted order back into the parent array.", "highlight": "merge"}
+                ]
+            },
+            "quick_sort": {
+                "name": "Quick Sort",
+                "category": "Sorting",
+                "defaultInput": [10, 7, 8, 9, 1, 5, 14],
+                "complexity": {"best": "O(n log n)", "average": "O(n log n)", "worst": "O(n²)", "space": "O(log n)"},
+                "formula": "T_{avg}(n) = 2T(n/2) + O(n) = O(n \\log n)",
+                "pseudocode": [
+                    "quickSort(A, low, high):",
+                    "  if low < high:",
+                    "    p = partition(A, low, high)",
+                    "    quickSort(A, low, p - 1)",
+                    "    quickSort(A, p + 1, high)"
+                ],
+                "steps": [
+                    {"step": 1, "text": "Choose a pivot element (rightmost element A[high]).", "highlight": "pivot"},
+                    {"step": 2, "text": "Partition elements so values <= pivot move left and > pivot move right.", "highlight": "partition"},
+                    {"step": 3, "text": "Place pivot in its final sorted index and recurse on left/right partitions.", "highlight": "recurse"}
+                ]
+            },
+            "binary_search": {
+                "name": "Binary Search",
+                "category": "Searching",
+                "defaultInput": [3, 8, 14, 21, 29, 36, 44, 57, 68],
+                "defaultTarget": 36,
+                "complexity": {"best": "O(1)", "average": "O(log n)", "worst": "O(log n)", "space": "O(1)"},
+                "formula": "T(n) = T(n/2) + O(1) = O(\\log_2 n)",
+                "pseudocode": [
+                    "low = 0, high = n - 1",
+                    "while low <= high:",
+                    "  mid = (low + high) // 2",
+                    "  if A[mid] == target: return mid",
+                    "  elif A[mid] < target: low = mid + 1",
+                    "  else: high = mid - 1"
+                ],
+                "steps": [
+                    {"step": 1, "text": "Initialize search bounds low = 0 and high = n - 1 on a sorted array.", "highlight": "bounds"},
+                    {"step": 2, "text": "Compute midpoint mid = (low + high) // 2 and inspect A[mid].", "highlight": "mid"},
+                    {"step": 3, "text": "Discard half the search space based on whether target is smaller or larger.", "highlight": "discard"},
+                    {"step": 4, "text": "Repeat until A[mid] == target or low > high (not found).", "highlight": "found"}
+                ]
+            },
+            "linear_search": {
+                "name": "Linear Search",
+                "category": "Searching",
+                "defaultInput": [18, 42, 7, 29, 15, 36, 11],
+                "defaultTarget": 29,
+                "complexity": {"best": "O(1)", "average": "O(n)", "worst": "O(n)", "space": "O(1)"},
+                "formula": "T(n) = O(n)",
+                "pseudocode": [
+                    "for i = 0 to n - 1:",
+                    "  if A[i] == target:",
+                    "    return i",
+                    "return -1"
+                ],
+                "steps": [
+                    {"step": 1, "text": "Start at index 0 and check A[i] sequentially.", "highlight": "scan"},
+                    {"step": 2, "text": "If A[i] equals target, return index i immediately.", "highlight": "found"}
+                ]
+            },
+            "bfs": {
+                "name": "Breadth-First Search (BFS)",
+                "category": "Graph Traversal",
+                "defaultInput": [0, 1, 2, 3, 4, 5],
+                "complexity": {"best": "O(V + E)", "average": "O(V + E)", "worst": "O(V + E)", "space": "O(V)"},
+                "formula": "T(V, E) = O(|V| + |E|)",
+                "pseudocode": [
+                    "enqueue(Q, start); mark start visited",
+                    "while Q is not empty:",
+                    "  u = dequeue(Q)",
+                    "  for each neighbor v of u:",
+                    "    if v not visited: mark v; enqueue(Q, v)"
+                ],
+                "steps": [
+                    {"step": 1, "text": "Enqueue start node A and mark it visited.", "highlight": "queue"},
+                    {"step": 2, "text": "Dequeue front node and explore all unvisited neighbors level-by-level.", "highlight": "level"},
+                    {"step": 3, "text": "Continue until the queue is empty and all reachable nodes are visited.", "highlight": "visited"}
+                ]
+            },
+            "dfs": {
+                "name": "Depth-First Search (DFS)",
+                "category": "Graph Traversal",
+                "defaultInput": [0, 1, 2, 3, 4, 5],
+                "complexity": {"best": "O(V + E)", "average": "O(V + E)", "worst": "O(V + E)", "space": "O(V)"},
+                "formula": "T(V, E) = O(|V| + |E|)",
+                "pseudocode": [
+                    "dfs(u):",
+                    "  mark u visited",
+                    "  for each neighbor v of u:",
+                    "    if v not visited: dfs(v)"
+                ],
+                "steps": [
+                    {"step": 1, "text": "Push start node A onto the recursion stack and mark visited.", "highlight": "stack"},
+                    {"step": 2, "text": "Follow the first unvisited branch as deep as possible.", "highlight": "deep"},
+                    {"step": 3, "text": "Backtrack when a dead-end is reached to explore remaining neighbors.", "highlight": "backtrack"}
+                ]
+            },
+            "stack_queue": {
+                "name": "Stack (LIFO) & Queue (FIFO) Operations",
+                "category": "Data Structures",
+                "defaultInput": [10, 25, 40, 55],
+                "complexity": {"best": "O(1)", "average": "O(1)", "worst": "O(1)", "space": "O(n)"},
+                "formula": "\\text{Push/Pop (Stack)} = O(1), \\quad \\text{Enqueue/Dequeue (Queue)} = O(1)",
+                "pseudocode": [
+                    "Stack.push(x): top++; S[top] = x",
+                    "Stack.pop():   val = S[top]; top--; return val",
+                    "Queue.enqueue(x): Q[rear++] = x",
+                    "Queue.dequeue():  return Q[front++]"
+                ],
+                "steps": [
+                    {"step": 1, "text": "Push/Enqueue inserts elements at the Top (Stack) or Rear (Queue).", "highlight": "insert"},
+                    {"step": 2, "text": "Pop removes the most recent item (LIFO) while Dequeue removes the oldest item (FIFO).", "highlight": "remove"}
+                ]
+            }
+        }
+        spec = specs.get(algo_key, specs["bubble_sort"])
+        return {
+            "id": "algorithm_visualizer",
+            "title": f"{spec['name']} — Step-by-Step Algorithm Execution",
+            "subject": "Computer Science",
+            "type": "algorithm_visualizer",
+            "availableViews": ["algorithm", "chart"],
+            "isIllustrative": True,
+            "description": f"Interactive {spec['name']} execution with editable input, pseudocode line highlighting, step controls, and complexity analysis.",
+            "defaultParams": {"speed": 1},
+            "paramControls": [
+                {"name": "speed", "label": "Playback Speed", "min": 0.5, "max": 2.0, "step": 0.5, "unit": "x"}
+            ],
+            "algorithmMeta": {
+                "algorithmKey": algo_key,
+                "name": spec["name"],
+                "category": spec["category"],
+                "defaultInput": spec["defaultInput"],
+                "defaultTarget": spec.get("defaultTarget"),
+                "complexity": spec["complexity"],
+                "pseudocode": spec["pseudocode"]
+            },
+            "chartSpec": {
+                "kind": "complexity_comparison",
+                "title": f"{spec['name']} Asymptotic Growth vs Input Size (n)",
+                "xLabel": "Input Size (n)",
+                "yLabel": "Relative Operations"
+            },
+            "explanationSteps": spec["steps"],
+            "formula": spec["formula"],
+            "educationalVideos": [
+                {"title": "VisuAlgo: Interactive Algorithm Visualizations", "source": "VisuAlgo", "url": "https://visualgo.net/en"}
+            ]
+        }
 
     def generate_dynamic_visual(self, topic: str, content: str = "", subject: str = "") -> Dict[str, Any]:
         """
@@ -299,8 +674,24 @@ class VisualService:
         extracted = self._extract_source_terms(content, clean_topic)
         nodes = extracted["nodes"]
         comparisons = extracted["comparisons"]
+        data_points = extracted.get("data_points", [])
 
         # Choose the most appropriate visualization family
+        available_views = ["diagram"]
+        chart_spec = None
+        is_illustrative = True
+
+        if data_points and len(data_points) >= 3:
+            is_illustrative = False
+            chart_spec = {
+                "kind": "source_bar_chart",
+                "title": f"Values Extracted from {clean_topic}",
+                "xLabel": "Category / Item",
+                "yLabel": "Value",
+                "data": data_points
+            }
+            available_views = ["diagram", "chart"]
+
         if any(k in t_low for k in ["vs ", "versus", "difference between", "compare", "comparison", "types of", "advantages", "disadvantages"]) and len(comparisons) >= 1:
             family = "comparison_matrix"
             v_type = "comparison_diagram"
@@ -338,6 +729,14 @@ class VisualService:
         elif any(k in t_low for k in ["graph", "linear", "exponential", "logarithm", "thermodynamic", "boyle", "charles", "entropy", "function", "slope"]):
             family = "math_function_plot"
             v_type = "math_graph"
+            available_views = ["chart", "diagram"]
+            if not chart_spec:
+                chart_spec = {
+                    "kind": "generic_function",
+                    "title": f"Mathematical Relationship: {clean_topic}",
+                    "xLabel": "Independent Variable (x)",
+                    "yLabel": "Dependent Variable f(x)"
+                }
             desc = f"Quantitative relationship plot modeling {clean_topic}."
             steps = [
                 {"step": 1, "text": "Observe how the dependent variable responds as the independent variable increases.", "highlight": "curve"},
@@ -358,6 +757,9 @@ class VisualService:
             "title": f"{clean_topic} — Visual Model",
             "subject": sub,
             "type": v_type,
+            "availableViews": available_views,
+            "isIllustrative": is_illustrative,
+            "chartSpec": chart_spec,
             "description": desc,
             "defaultParams": {"zoom": 1.0, "activeStage": 1},
             "paramControls": [
@@ -401,33 +803,62 @@ class VisualService:
         if any(k in t_topic for k in ["wave", "optic", "refract", "wavelength", "frequency", "diffraction"]):
             return self.catalog["wave_optics"]
 
-        # 6. Newton's Laws & Dynamics
+        # 6. Projectile Motion
+        if any(k in t_topic for k in ["projectile", "trajectory", "parabolic motion", "range of projectile"]):
+            return self.catalog["projectile_motion"]
+
+        # 7. Human Blood Circulation / Heart
+        if any(k in t_topic for k in ["blood circulation", "circulatory", "cardiac", "heart", "pulmonary", "systemic circulation"]):
+            return self.catalog["blood_circulation"]
+
+        # 8. Newton's Laws & Dynamics
         if any(k in t_topic for k in ["newton", "acceleration", "f = ma", "momentum"]):
             if "third" in t_topic or "action" in t_topic or "reaction" in t_topic:
                 return self.catalog["newton_third_law"]
             return self.catalog["newton_second_law"]
 
-        # 7. Calculus / Derivatives
+        # 9. Calculus / Derivatives
         if any(k in t_topic for k in ["derivative", "calculus", "differentiation"]):
             return self.catalog["calculus_derivative"]
 
-        # 8. Quadratic / Parabola
+        # 10. Quadratic / Parabola
         if any(k in t_topic for k in ["quadratic", "parabola"]):
             return self.catalog["quadratic_function"]
 
-        # 9. Sorting / Algorithms
-        if any(k in t_topic for k in ["bubble sort", "merge sort", "quick sort", "sorting algorithm"]):
-            return self.catalog["sorting_algorithms"]
+        # 11. Algorithms & Data Structures (Dedicated Step-by-Step Execution)
+        algo_map = [
+            (["binary search"], "binary_search"),
+            (["linear search", "sequential search"], "linear_search"),
+            (["bubble sort"], "bubble_sort"),
+            (["selection sort"], "selection_sort"),
+            (["insertion sort"], "insertion_sort"),
+            (["merge sort"], "merge_sort"),
+            (["quick sort", "quicksort"], "quick_sort"),
+            (["breadth first", "breadth-first", "bfs"], "bfs"),
+            (["depth first", "depth-first", "dfs"], "dfs"),
+            (["stack", "queue", "lifo", "fifo"], "stack_queue"),
+            (["sorting algorithm", "sorting"], "bubble_sort"),
+        ]
+        for keys, algo_key in algo_map:
+            if any(k in t_topic for k in keys):
+                return self.build_algorithm_visual(algo_key)
 
-        # 10. Chemistry / Bonding
+        # 12. Chemistry / Bonding
         if any(k in t_topic for k in ["chemical bond", "covalent", "ionic bond", "molecule"]):
             return self.catalog["chemical_bonding"]
 
         # Secondary check in top 400 chars of content if topic was generic
+        if any(k in t_all for k in ["projectile", "trajectory"]):
+            return self.catalog["projectile_motion"]
+        if any(k in t_all for k in ["blood circulation", "pulmonary", "ventricle", "atrium"]):
+            return self.catalog["blood_circulation"]
         if any(k in t_all for k in ["sepm", "engineering research", "descriptive research"]):
             return self.catalog["sepm_engineering_research"]
         if any(k in t_all for k in ["dfa", "automata", "myhill", "nerode"]):
             return self.catalog["automata_dfa_minimization"]
+        for keys, algo_key in algo_map:
+            if any(k in t_all for k in keys):
+                return self.build_algorithm_visual(algo_key)
 
         # DYNAMIC VISUAL FOR ANY OTHER TOPIC (SEPM, Architecture, Database, Operating Systems, etc.)!
         return self.generate_dynamic_visual(topic=topic, content=content, subject=subject)

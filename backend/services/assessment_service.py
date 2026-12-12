@@ -8,6 +8,7 @@ from backend.config import GEMINI_API_KEY, GEMINI_MODEL, SUPPORTED_LANGUAGES
 from backend.database import get_connection
 from backend.services.document_service import document_service
 from backend.services.translation_service import translation_service
+from backend.services.rag_service import rag_service
 
 
 class AssessmentService:
@@ -15,12 +16,22 @@ class AssessmentService:
         self.api_key = GEMINI_API_KEY
         self.model = GEMINI_MODEL
 
-    def _resolve_source_text(self, topic: str, user_id: str, document_id: Optional[str]) -> str:
-        """Fetches the student's active uploaded document or recent lesson text (strictly user-isolated)."""
+    def _resolve_source_with_citations(self, topic: str, user_id: str, document_id: Optional[str], language: str = "en"):
+        """Fetches top RAG chunks for the active student's uploaded document or recent lesson."""
         if document_id:
+            rag_res = rag_service.retrieve(
+                query=topic,
+                user_id=user_id,
+                document_id=document_id,
+                language=language,
+                top_k=5,
+                include_system=True
+            )
+            if rag_res.get("contextText"):
+                return rag_res["contextText"][:6000], rag_res.get("citations", [])
             doc = document_service.get_document(document_id, user_id=user_id)
             if doc and doc.get("extractedText"):
-                return doc["extractedText"][:6000]
+                return doc["extractedText"][:6000], []
 
         # Check active student's recent lesson for this topic
         conn = get_connection()
@@ -34,13 +45,28 @@ class AssessmentService:
 
         if row:
             if row["document_id"]:
+                rag_res = rag_service.retrieve(
+                    query=topic,
+                    user_id=user_id,
+                    document_id=row["document_id"],
+                    language=language,
+                    top_k=5,
+                    include_system=True
+                )
+                if rag_res.get("contextText"):
+                    return rag_res["contextText"][:6000], rag_res.get("citations", [])
                 doc = document_service.get_document(row["document_id"], user_id=user_id)
                 if doc and doc.get("extractedText"):
-                    return doc["extractedText"][:6000]
+                    return doc["extractedText"][:6000], []
             if row["content"]:
-                return row["content"][:6000]
+                return row["content"][:6000], []
 
-        return ""
+        # Try searching across this user's own uploaded documents
+        rag_res = rag_service.retrieve(query=topic, user_id=user_id, language=language, top_k=4, include_system=False)
+        if rag_res.get("hasRelevantContent"):
+            return rag_res["contextText"][:6000], rag_res.get("citations", [])
+
+        return "", []
 
     def generate_quiz(
         self,
@@ -51,7 +77,7 @@ class AssessmentService:
         user_id: str = "guest"
     ) -> Dict[str, Any]:
         """Generates conceptual, multi-choice, and application-based questions grounded in active material."""
-        source_text = self._resolve_source_text(topic, user_id, document_id)
+        source_text, citations = self._resolve_source_with_citations(topic, user_id, document_id, language)
 
         if not source_text and (not topic or not topic.strip() or topic == "No Topic Selected"):
             return {
@@ -62,16 +88,20 @@ class AssessmentService:
                 "totalQuestions": 0,
                 "requiresMaterial": True,
                 "message": "Please upload study notes or select a lesson first to generate source-grounded questions.",
-                "questions": []
+                "questions": [],
+                "sources": []
             }
 
         if self.api_key and len(self.api_key.strip()) > 5:
             try:
-                return self._generate_with_gemini(topic, subject, language, source_text)
+                res = self._generate_with_gemini(topic, subject, language, source_text)
             except Exception:
-                return self._generate_source_grounded_quiz(topic, subject, language, source_text)
+                res = self._generate_source_grounded_quiz(topic, subject, language, source_text)
         else:
-            return self._generate_source_grounded_quiz(topic, subject, language, source_text)
+            res = self._generate_source_grounded_quiz(topic, subject, language, source_text)
+
+        res["sources"] = citations
+        return res
 
     def _generate_with_gemini(self, topic: str, subject: str, language: str, source_text: str) -> Dict[str, Any]:
         lang_name = SUPPORTED_LANGUAGES.get(language, SUPPORTED_LANGUAGES["en"])["name"]

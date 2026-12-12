@@ -25,6 +25,15 @@ class RevisionService:
             subject = row["subject"]
             score = row["mastery_score"]
 
+            # Retrieve RAG source context if available for this student's topic
+            source_cites = []
+            try:
+                from backend.services.rag_service import rag_service
+                rag_res = rag_service.retrieve(query=topic, user_id=user_id, top_k=2, include_system=False)
+                source_cites = rag_res.get("citations", [])
+            except Exception:
+                pass
+
             recommendations.append({
                 "id": str(uuid.uuid4()),
                 "topic": topic,
@@ -33,6 +42,7 @@ class RevisionService:
                 "currentMastery": score,
                 "recommendedAction": "10-minute visual refresher & real-world practice",
                 "encouragingMessage": f"You made great efforts on '{topic}'! A quick 5-minute review today will permanently lock this into your long-term memory.",
+                "sources": source_cites,
                 "scheduledDate": (now + timedelta(days=1)).strftime("%Y-%m-%d")
             })
 

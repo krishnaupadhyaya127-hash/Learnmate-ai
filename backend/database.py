@@ -55,7 +55,52 @@ def init_db():
         extracted_text TEXT,
         chapters_json TEXT, -- List of {chapter, page_range, topics}
         word_count INTEGER DEFAULT 0,
+        indexing_status TEXT DEFAULT 'ready',
+        chunk_count INTEGER DEFAULT 0,
         created_at TEXT NOT NULL
+    );
+    """)
+
+    cursor.execute("PRAGMA table_info(documents)")
+    doc_cols = {row[1] for row in cursor.fetchall()}
+    if "indexing_status" not in doc_cols:
+        cursor.execute("ALTER TABLE documents ADD COLUMN indexing_status TEXT DEFAULT 'ready'")
+    if "chunk_count" not in doc_cols:
+        cursor.execute("ALTER TABLE documents ADD COLUMN chunk_count INTEGER DEFAULT 0")
+
+    # RAG Document Chunks Metadata
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS document_chunks (
+        id TEXT PRIMARY KEY,
+        document_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        chunk_index INTEGER NOT NULL,
+        faiss_id INTEGER NOT NULL UNIQUE,
+        page_number INTEGER DEFAULT 1,
+        section_heading TEXT,
+        content TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        token_count INTEGER DEFAULT 0,
+        extraction_method TEXT,
+        embedding_provider TEXT,
+        embedding_model TEXT,
+        vector_dim INTEGER,
+        created_at TEXT NOT NULL
+    );
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_chunks_doc_user ON document_chunks(document_id, user_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_chunks_faiss ON document_chunks(faiss_id)")
+
+    # Persistent FAISS Index Metadata
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS rag_index_meta (
+        id TEXT PRIMARY KEY,
+        embedding_provider TEXT NOT NULL,
+        embedding_model TEXT NOT NULL,
+        model_version TEXT NOT NULL,
+        vector_dim INTEGER NOT NULL,
+        next_faiss_id INTEGER NOT NULL DEFAULT 1,
+        updated_at TEXT NOT NULL
     );
     """)
 

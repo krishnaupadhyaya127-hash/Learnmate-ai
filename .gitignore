@@ -30,3 +30,4 @@ backend/data/uploads/*
 !backend/data/uploads/.gitkeep
 backend/data/mac_ocr
 backend/data/swift_cache/
+backend/data/faiss_index/

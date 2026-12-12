@@ -9,6 +9,7 @@ from backend.database import get_connection
 from backend.services.document_service import document_service
 from backend.services.visual_service import visual_service
 from backend.services.translation_service import translation_service
+from backend.services.rag_service import rag_service
 
 
 class AITeachingService:
@@ -40,6 +41,7 @@ class AITeachingService:
 
         grounding_text = ""
         grounding_source = None
+        rag_citations: List[Dict[str, Any]] = []
         if document_id:
             doc_meta = document_service.get_document(document_id, user_id=user_id)
             if not doc_meta:
@@ -59,9 +61,18 @@ class AITeachingService:
                 if doc_meta.get("title"):
                     topic = doc_meta["title"]
 
-            # Use full extracted text up to 8000 chars for adaptive depth on long chapters
+            # Retrieve top semantically + keyword relevant chunks via Hybrid RAG
+            rag_res = rag_service.retrieve(
+                query=topic,
+                user_id=user_id,
+                document_id=document_id,
+                language=language,
+                top_k=6,
+                include_system=True
+            )
+            rag_citations = rag_res.get("citations", [])
             full_doc_text = doc_meta.get("extractedText") or ""
-            grounding_text = full_doc_text[:8000] if len(full_doc_text) <= 8000 else document_service.search_grounding(document_id, topic, user_id=user_id)
+            grounding_text = rag_res.get("contextText") or full_doc_text[:8000]
 
             if subject in ("Subject", "Uploaded Notes", "General", "General Academics", ""):
                 _, inferred_subj = document_service._infer_topic_and_subject_from_text(grounding_text, requested_title=topic)
@@ -142,6 +153,7 @@ class AITeachingService:
         lesson_data["language"] = language
         lesson_data["explanationMode"] = explanation_mode
         lesson_data["visual"] = visual
+        lesson_data["sources"] = rag_citations
         lesson_data["provider"] = provider_used
         lesson_data["createdAt"] = datetime.now(timezone.utc).isoformat()
 
@@ -233,16 +245,48 @@ class AITeachingService:
         conn.close()
 
         topic = lesson["topic"] if lesson else "Your Study Topic"
+        lesson_doc_id = lesson["document_id"] if lesson and "document_id" in lesson.keys() else None
         lesson_content = lesson["content"] if lesson else ""
         provider_used = "gemini" if self.is_gemini_active() else "pedagogical_engine"
 
+        # Hybrid RAG retrieval for the student's follow-up doubt (conversation-aware + cross-lingual)
+        doubt_sources: List[Dict[str, Any]] = []
+        rag_context = ""
+        if lesson_doc_id:
+            rag_res = rag_service.retrieve(
+                query=question,
+                user_id=user_id,
+                document_id=lesson_doc_id,
+                lesson_id=lesson_id,
+                language=language,
+                top_k=4,
+                include_system=True
+            )
+            doubt_sources = rag_res.get("citations", [])
+            rag_context = rag_res.get("contextText", "")
+        else:
+            # Try searching across all of this user's indexed documents if no specific doc_id on lesson
+            rag_res = rag_service.retrieve(
+                query=question,
+                user_id=user_id,
+                lesson_id=lesson_id,
+                language=language,
+                top_k=3,
+                include_system=False
+            )
+            if rag_res.get("hasRelevantContent"):
+                doubt_sources = rag_res.get("citations", [])
+                rag_context = rag_res.get("contextText", "")
+
+        effective_context = rag_context if rag_context else lesson_content
+
         if self.is_gemini_active():
             try:
-                answer_text = self._gemini_answer_doubt(topic, question, lesson_content, language, explanation_mode)
+                answer_text = self._gemini_answer_doubt(topic, question, effective_context, language, explanation_mode)
             except Exception:
-                answer_text = self._grounded_answer_doubt(topic, question, language, explanation_mode, lesson_content)
+                answer_text = self._grounded_answer_doubt(topic, question, language, explanation_mode, effective_context)
         else:
-            answer_text = self._grounded_answer_doubt(topic, question, language, explanation_mode, lesson_content)
+            answer_text = self._grounded_answer_doubt(topic, question, language, explanation_mode, effective_context)
 
         conv_id = str(uuid.uuid4())
         created_at = datetime.now(timezone.utc).isoformat()
@@ -263,6 +307,7 @@ class AITeachingService:
             "id": conv_id,
             "role": "assistant",
             "text": answer_text,
+            "sources": doubt_sources,
             "language": language,
             "provider": provider_used,
             "createdAt": created_at

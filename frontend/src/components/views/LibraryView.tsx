@@ -451,11 +451,26 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onStudyTopic, userId =
                 className="bg-white rounded-3xl p-6 border border-slate-200/90 hover:border-brand-400 hover:shadow-lg transition-all flex flex-col justify-between"
               >
                 <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
-                      {doc.filetype.includes('pdf') ? 'PDF Material' : doc.filetype.includes('multi') ? 'Multi-Page Notes' : 'Uploaded Notes'}
-                    </span>
-                    <span className="text-[10px] font-semibold text-slate-400">{doc.wordCount} words</span>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
+                        {doc.filetype.includes('pdf') ? 'PDF Material' : doc.filetype.includes('multi') ? 'Multi-Page Notes' : 'Uploaded Notes'}
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-primary-700 border border-indigo-200">
+                        {doc.indexingStatus === 'failed' ? 'Index Pending' : `RAG Ready${doc.chunkCount ? ` • ${doc.chunkCount} chunks` : ''}`}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await api.deleteDocument(doc.id, userId);
+                        fetchDocs();
+                      }}
+                      title="Delete this document & remove from vector index"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
 
                   <h3 className="font-bold text-slate-900 text-sm line-clamp-2 mt-1">{doc.title}</h3>

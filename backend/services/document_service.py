@@ -466,10 +466,12 @@ All values in the left subtree are strictly LESS than the node's value; all valu
         doc_id = str(uuid.uuid4())
         total_pages = len(files_data)
         page_texts: List[str] = []
+        structured_pages: List[Dict[str, Any]] = []
         saved_paths: List[str] = []
         unreadable_reasons: List[str] = []
         ocr_providers_used: List[str] = []
         detected_filetype = "mixed" if total_pages > 1 else "document"
+        logical_page_cursor = 1
 
         for idx, (f_bytes, f_name) in enumerate(files_data, start=1):
             safe_name = re.sub(r'[^A-Za-z0-9._-]', '_', f_name)
@@ -491,12 +493,23 @@ All values in the left subtree are strictly LESS than the node's value; all valu
                         p_txt = (page.extract_text() or "").strip()
                         if p_txt:
                             pdf_pages.append(p_txt)
+                            structured_pages.append({
+                                "page_number": logical_page_cursor,
+                                "text": p_txt,
+                                "extraction_method": "pypdf"
+                            })
+                        logical_page_cursor += 1
                     combined_pdf = self._merge_continuous_pages(pdf_pages)
                     if len(combined_pdf) >= 15:
                         page_texts.append(combined_pdf)
                         ocr_providers_used.append("pypdf")
                     elif client_hint and len(client_hint) >= 15:
                         page_texts.append(client_hint)
+                        structured_pages.append({
+                            "page_number": max(1, logical_page_cursor - 1),
+                            "text": client_hint,
+                            "extraction_method": "client_ocr"
+                        })
                         ocr_providers_used.append("client_ocr")
                     else:
                         unreadable_reasons.append(
@@ -512,6 +525,12 @@ All values in the left subtree are strictly LESS than the node's value; all valu
                     txt_content = f_bytes.decode("utf-8", errors="ignore").strip()
                     if len(txt_content) >= 15:
                         page_texts.append(txt_content)
+                        structured_pages.append({
+                            "page_number": logical_page_cursor,
+                            "text": txt_content,
+                            "extraction_method": "text_utf8"
+                        })
+                        logical_page_cursor += 1
                         ocr_providers_used.append("text_utf8")
                     else:
                         unreadable_reasons.append(f"Text file '{f_name}' has insufficient readable content.")
@@ -527,11 +546,24 @@ All values in the left subtree are strictly LESS than the node's value; all valu
                 ocr_res = self._extract_image_text(f_bytes, save_path, f_name)
                 if ocr_res["readable"]:
                     page_texts.append(ocr_res["text"])
+                    structured_pages.append({
+                        "page_number": logical_page_cursor,
+                        "text": ocr_res["text"],
+                        "extraction_method": ocr_res["ocr_provider"]
+                    })
+                    logical_page_cursor += 1
                     ocr_providers_used.append(ocr_res["ocr_provider"])
                 elif client_hint and len(client_hint) >= 15:
                     page_texts.append(client_hint)
+                    structured_pages.append({
+                        "page_number": logical_page_cursor,
+                        "text": client_hint,
+                        "extraction_method": "client_ocr"
+                    })
+                    logical_page_cursor += 1
                     ocr_providers_used.append("client_ocr")
                 else:
+                    logical_page_cursor += 1
                     unreadable_reasons.append(ocr_res["reason"])
             else:
                 unreadable_reasons.append(f"Unsupported file format for '{f_name}'. Please upload PDF, PNG, JPG, JPEG, WEBP, or TXT.")
@@ -563,8 +595,8 @@ All values in the left subtree are strictly LESS than the node's value; all valu
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute("""
-        INSERT INTO documents (id, user_id, title, filename, filepath, filetype, extracted_text, chapters_json, word_count, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO documents (id, user_id, title, filename, filepath, filetype, extracted_text, chapters_json, word_count, indexing_status, chunk_count, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             doc_id,
             user_id,
@@ -575,10 +607,29 @@ All values in the left subtree are strictly LESS than the node's value; all valu
             merged_text,
             json.dumps(chapters),
             len(merged_text.split()),
+            "indexing",
+            0,
             datetime.now(timezone.utc).isoformat()
         ))
         conn.commit()
         conn.close()
+
+        # Run Structure-Aware Chunking + Multilingual Embedding + Persistent FAISS Indexing
+        rag_index_info = {"status": "failed", "chunks_indexed": 0}
+        try:
+            from backend.services.rag_service import rag_service
+            rag_index_info = rag_service.index_document(
+                document_id=doc_id,
+                user_id=user_id,
+                pages=structured_pages,
+                default_heading=doc_title
+            )
+        except Exception as e:
+            print(f"RAG indexing warning for {doc_id}: {e}")
+            conn = get_connection()
+            conn.execute("UPDATE documents SET indexing_status = 'failed' WHERE id = ?", (doc_id,))
+            conn.commit()
+            conn.close()
 
         return {
             "id": doc_id,
@@ -591,23 +642,55 @@ All values in the left subtree are strictly LESS than the node's value; all valu
             "word_count": len(merged_text.split()),
             "ocrProviders": list(set(ocr_providers_used)),
             "warnings": unreadable_reasons,
+            "indexingStatus": "ready" if rag_index_info.get("chunks_indexed", 0) > 0 else "failed",
+            "chunkCount": rag_index_info.get("chunks_indexed", 0),
+            "embeddingProvider": rag_index_info.get("provider"),
             "readable": True,
             "status": "success"
         }
+
+    def delete_document(self, doc_id: str, user_id: str) -> Dict[str, Any]:
+        """Deletes a user's document, its uploaded files, and its FAISS/SQLite chunks."""
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, user_id, filepath FROM documents WHERE id = ? AND user_id = ?", (doc_id, user_id))
+        row = cursor.fetchone()
+        if not row:
+            conn.close()
+            return {"deleted": False, "reason": "Document not found or unauthorized"}
+
+        from backend.services.rag_service import rag_service
+        chunks_removed = rag_service.delete_document_index(doc_id, user_id)
+
+        cursor.execute("DELETE FROM documents WHERE id = ? AND user_id = ?", (doc_id, user_id))
+        conn.commit()
+        conn.close()
+
+        # Remove uploaded files from disk if present
+        try:
+            fp = row["filepath"]
+            paths = json.loads(fp) if fp.startswith("[") else [fp]
+            for p_str in paths:
+                if p_str and p_str != "sample" and Path(p_str).exists():
+                    Path(p_str).unlink(missing_ok=True)
+        except Exception:
+            pass
+
+        return {"deleted": True, "documentId": doc_id, "chunksRemoved": chunks_removed}
 
     def list_documents(self, user_id: str, include_system: bool = True) -> List[Dict[str, Any]]:
         conn = get_connection()
         cursor = conn.cursor()
         if include_system:
             cursor.execute("""
-            SELECT id, user_id, title, filename, filetype, chapters_json, word_count, created_at
+            SELECT id, user_id, title, filename, filetype, chapters_json, word_count, indexing_status, chunk_count, created_at
             FROM documents
             WHERE user_id = ? OR user_id = 'system'
             ORDER BY CASE WHEN user_id = ? THEN 0 ELSE 1 END, created_at DESC
             """, (user_id, user_id))
         else:
             cursor.execute("""
-            SELECT id, user_id, title, filename, filetype, chapters_json, word_count, created_at
+            SELECT id, user_id, title, filename, filetype, chapters_json, word_count, indexing_status, chunk_count, created_at
             FROM documents
             WHERE user_id = ?
             ORDER BY created_at DESC
@@ -615,6 +698,7 @@ All values in the left subtree are strictly LESS than the node's value; all valu
         rows = cursor.fetchall()
         docs = []
         for r in rows:
+            keys = r.keys()
             docs.append({
                 "id": r["id"],
                 "userId": r["user_id"],
@@ -623,6 +707,8 @@ All values in the left subtree are strictly LESS than the node's value; all valu
                 "filetype": r["filetype"],
                 "chapters": json.loads(r["chapters_json"]) if r["chapters_json"] else [],
                 "wordCount": r["word_count"],
+                "indexingStatus": r["indexing_status"] if "indexing_status" in keys else "ready",
+                "chunkCount": r["chunk_count"] if "chunk_count" in keys else 0,
                 "createdAt": r["created_at"]
             })
         conn.close()
@@ -639,6 +725,7 @@ All values in the left subtree are strictly LESS than the node's value; all valu
         conn.close()
         if not r:
             return None
+        keys = r.keys()
         return {
             "id": r["id"],
             "userId": r["user_id"],
@@ -648,32 +735,32 @@ All values in the left subtree are strictly LESS than the node's value; all valu
             "extractedText": r["extracted_text"],
             "chapters": json.loads(r["chapters_json"]) if r["chapters_json"] else [],
             "wordCount": r["word_count"],
+            "indexingStatus": r["indexing_status"] if "indexing_status" in keys else "ready",
+            "chunkCount": r["chunk_count"] if "chunk_count" in keys else 0,
             "createdAt": r["created_at"]
         }
 
     def search_grounding(self, doc_id: str, query: str, user_id: Optional[str] = None) -> str:
-        """Find relevant grounded excerpts from the authorized document."""
+        """Uses Hybrid Vector RAG retrieval over indexed chunks, with safe fallback to authorized extractedText."""
         doc = self.get_document(doc_id, user_id=user_id)
         if not doc or not doc.get("extractedText"):
             return ""
 
-        text = doc["extractedText"]
-        paragraphs = [p for p in text.split("\n\n") if len(p.strip()) > 20]
-        query_words = set(re.findall(r'\w+', query.lower()))
+        try:
+            from backend.services.rag_service import rag_service
+            rag_res = rag_service.retrieve(
+                query=query,
+                user_id=user_id or doc["userId"],
+                document_id=doc_id,
+                top_k=5,
+                include_system=True
+            )
+            if rag_res.get("hasRelevantContent") and rag_res.get("contextText"):
+                return rag_res["contextText"][:5000]
+        except Exception as e:
+            print(f"RAG retrieval fallback in search_grounding: {e}")
 
-        scored_paras = []
-        for p in paragraphs:
-            p_words = set(re.findall(r'\w+', p.lower()))
-            overlap = len(query_words.intersection(p_words))
-            if overlap > 0:
-                scored_paras.append((overlap, p.strip()))
-
-        scored_paras.sort(key=lambda x: x[0], reverse=True)
-        top_excerpts = [p for _, p in scored_paras[:5]]
-
-        if not top_excerpts:
-            return text[:3500]
-        return "\n\n".join(top_excerpts)[:3500]
+        return doc["extractedText"][:4000]
 
 
 document_service = DocumentService()
