@@ -206,27 +206,45 @@ class AITeachingService:
         }
 
     def _localize_visual(self, visual: Dict[str, Any], language: str) -> Dict[str, Any]:
-        """Translates visual title, description, and explanation steps into the selected language."""
+        """Translates visual title, description, and explanation steps into the selected language in one batch."""
         localized = dict(visual)
         try:
-            if visual.get("title"):
-                localized["title"] = translation_service.translate_text(visual["title"], language)
-            if visual.get("description"):
-                localized["description"] = translation_service.translate_text(visual["description"], language)
-            steps = []
-            for st in visual.get("explanationSteps", []):
-                st_copy = dict(st)
-                if st.get("text"):
-                    st_copy["text"] = translation_service.translate_text(st["text"], language)
-                steps.append(st_copy)
-            localized["explanationSteps"] = steps
-            if visual.get("visualData"):
-                vd = dict(visual["visualData"])
-                if vd.get("centerTopic"):
-                    vd["centerTopic"] = translation_service.translate_text(vd["centerTopic"], language)
-                localized["visualData"] = vd
-        except Exception:
-            pass
+            items_to_tr: List[str] = []
+            has_title = bool(visual.get("title"))
+            has_desc = bool(visual.get("description"))
+            steps_in = visual.get("explanationSteps", [])
+            vd_in = visual.get("visualData")
+            has_center = bool(vd_in and vd_in.get("centerTopic"))
+
+            if has_title:
+                items_to_tr.append(visual["title"])
+            if has_desc:
+                items_to_tr.append(visual["description"])
+            for st in steps_in:
+                items_to_tr.append(st.get("text", ""))
+            if has_center:
+                items_to_tr.append(vd_in["centerTopic"])
+
+            if items_to_tr:
+                translated = translation_service.translate_batch(items_to_tr, language)
+                idx = 0
+                if has_title:
+                    localized["title"] = translated[idx]; idx += 1
+                if has_desc:
+                    localized["description"] = translated[idx]; idx += 1
+                steps_out = []
+                for st in steps_in:
+                    st_copy = dict(st)
+                    st_copy["text"] = translated[idx] or st.get("text", "")
+                    idx += 1
+                    steps_out.append(st_copy)
+                localized["explanationSteps"] = steps_out
+                if has_center:
+                    vd = dict(vd_in)
+                    vd["centerTopic"] = translated[idx]
+                    localized["visualData"] = vd
+        except Exception as e:
+            print(f"Visual localization warning: {e}")
         return localized
 
     def answer_doubt(
@@ -626,14 +644,14 @@ Without the principles of **{topic}**, engineers and scientists in {subject} cou
         translation_warning = None
         if language_code != "en":
             try:
-                title = translation_service.translate_text(title, language_code)
-                summary = translation_service.translate_text(summary, language_code)
                 content = translation_service.translate_markdown(content, language_code)
-                encouragement = translation_service.translate_text(encouragement, language_code)
-                check_q = translation_service.translate_text(check_q, language_code)
-                suggestions = [translation_service.translate_text(s, language_code) for s in suggestions]
+                meta_in = [title, summary, encouragement, check_q] + list(suggestions)
+                meta_out = translation_service.translate_batch(meta_in, language_code)
+                title, summary, encouragement, check_q = meta_out[0], meta_out[1], meta_out[2], meta_out[3]
+                suggestions = meta_out[4:]
             except Exception as e:
-                translation_warning = f"Translation service unavailable ({str(e)[:40]}). Please check your connection and retry."
+                print(f"Lesson translation warning ({language_code}): {e}")
+                translation_warning = f"Translation service unavailable ({str(e)[:60]}). Please retry."
 
         res = {
             "title": title,

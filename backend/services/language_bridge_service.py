@@ -129,24 +129,38 @@ class LanguageBridgeService:
         raw_entries = self._extract_terms_and_definitions(topic, source_text)
         bilingual_glossary: List[Dict[str, str]] = []
 
-        for item in raw_entries:
-            eng_term = item["english"]
-            eng_def = item["definition"]
-            if regional_lang != "en":
-                try:
-                    reg_term = translation_service.translate_text(eng_term, regional_lang)
-                    reg_expl = translation_service.translate_text(f"{eng_term} means {eng_def}", regional_lang)
-                    regional_display = f"{reg_term} — {reg_expl}"
-                except Exception:
-                    regional_display = f"{eng_term} ({eng_def})"
-            else:
-                regional_display = f"{eng_term} — {eng_def}"
-
-            bilingual_glossary.append({
-                "regional": regional_display,
-                "english": eng_term,
-                "definition": eng_def
-            })
+        bridge_prompt = f"You learned '{topic}' in your preferred language. Now practice expressing these exact concepts from your notes in clear academic English!"
+        if regional_lang != "en":
+            try:
+                to_tr = [bridge_prompt]
+                for item in raw_entries:
+                    to_tr.append(item["english"])
+                    to_tr.append(f"{item['english']} means {item['definition']}")
+                tr_out = translation_service.translate_batch(to_tr, regional_lang)
+                bridge_prompt = tr_out[0]
+                for i, item in enumerate(raw_entries):
+                    reg_term = tr_out[1 + i * 2]
+                    reg_expl = tr_out[1 + i * 2 + 1]
+                    bilingual_glossary.append({
+                        "regional": f"{reg_term} — {reg_expl}",
+                        "english": item["english"],
+                        "definition": item["definition"]
+                    })
+            except Exception as e:
+                print(f"Language bridge translation warning: {e}")
+                for item in raw_entries:
+                    bilingual_glossary.append({
+                        "regional": f"{item['english']} ({item['definition']})",
+                        "english": item["english"],
+                        "definition": item["definition"]
+                    })
+        else:
+            for item in raw_entries:
+                bilingual_glossary.append({
+                    "regional": f"{item['english']} — {item['definition']}",
+                    "english": item["english"],
+                    "definition": item["definition"]
+                })
 
         first_term = raw_entries[0]["english"]
         first_def = raw_entries[0]["definition"]
@@ -172,13 +186,6 @@ class LanguageBridgeService:
                 "example": f"Therefore, {topic} provides a structured foundation for solving both theoretical and real-world problems."
             }
         ]
-
-        bridge_prompt = f"You learned '{topic}' in your preferred language. Now practice expressing these exact concepts from your notes in clear academic English!"
-        if regional_lang != "en":
-            try:
-                bridge_prompt = translation_service.translate_text(bridge_prompt, regional_lang)
-            except Exception:
-                pass
 
         return {
             "topic": topic,

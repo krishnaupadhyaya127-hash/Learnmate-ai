@@ -99,6 +99,12 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
   }, [initialTopic, initialSubject, initialDocId]);
 
   useEffect(() => {
+    if (language && language !== quizLanguage) {
+      setQuizLanguage(language);
+    }
+  }, [language]);
+
+  useEffect(() => {
     loadQuiz(quizLanguage);
   }, [topic, subject, quizLanguage, initialDocId, userId]);
 

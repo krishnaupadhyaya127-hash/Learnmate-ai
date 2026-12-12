@@ -193,6 +193,7 @@ export const api = {
     subject: string;
     student_explanation: string;
     input_language: string;
+    document_id?: string | null;
   }): Promise<TeachBackResult> {
     const res = await fetch(`${BASE_URL}/teach-back/evaluate`, {
       method: 'POST',

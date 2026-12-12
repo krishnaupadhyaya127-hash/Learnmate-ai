@@ -223,6 +223,7 @@ export const App: React.FC = () => {
             initialSubject={activeSubject}
             initialDocId={activeDocId}
             profile={profile}
+            onChangeLanguage={handleUpdateLanguage}
             onOpenAssessments={handleOpenAssessments}
             onOpenTeachBack={handleOpenTeachBack}
             onOpenLanguageBridge={handleOpenLanguageBridge}
@@ -252,6 +253,7 @@ export const App: React.FC = () => {
           <TeachMeBackView
             initialTopic={activeTopic}
             initialSubject={activeSubject}
+            initialDocId={activeDocId}
             userId={profile.id}
             language={profile.preferred_language}
             onReturnToWorkspace={handleOpenWorkspace}

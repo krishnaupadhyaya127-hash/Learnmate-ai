@@ -113,6 +113,7 @@ export interface LessonData {
   followUpSuggestions: string[];
   visual: VisualConcept;
   sources?: SourceCitation[];
+  translationWarning?: string;
   provider: string;
   createdAt: string;
 }

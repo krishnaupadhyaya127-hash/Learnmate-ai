@@ -2,6 +2,7 @@ import json
 import httpx
 from typing import Dict, Any, Optional
 from backend.config import GEMINI_API_KEY, GEMINI_MODEL
+from backend.services.translation_service import translation_service
 
 class MarksGuideService:
     def __init__(self):
@@ -188,6 +189,20 @@ Lay out each step with its justification:
 
 ### 5. Practical Engineering Application or Solved Numerical (1 Mark)
 Walk through a standard 2-step numerical calculation with given values, formula substitution, and final answer with correct SI units."""
+
+        if language != "en":
+            try:
+                meta_items = [word_count, pages] + checklist + [r["component"] for r in rubric]
+                tr_meta = translation_service.translate_batch(meta_items, language)
+                word_count = tr_meta[0]
+                pages = tr_meta[1]
+                c_end = 2 + len(checklist)
+                checklist = tr_meta[2:c_end]
+                for i, r_comp in enumerate(tr_meta[c_end:]):
+                    rubric[i]["component"] = r_comp
+                model_answer = translation_service.translate_markdown(model_answer, language)
+            except Exception as e:
+                print(f"Marks guide translation warning: {e}")
 
         return {
             "topic": topic,

@@ -213,25 +213,38 @@ Return JSON:
             }
         ]
 
-        # Translate ALL questions, options, explanations, and misconceptions into selected language
+        # Translate ALL questions, options, explanations, and misconceptions in a batched call
         questions = questions_en
         if language != "en":
-            translated_qs = []
-            for q in questions_en:
-                try:
+            try:
+                flat_texts: List[str] = []
+                for q in questions_en:
+                    flat_texts.append(q["question"])
+                    flat_texts.extend(q["options"])
+                    flat_texts.append(q["explanation"])
+                    flat_texts.append(q["commonMisconception"])
+                tr_flat = translation_service.translate_batch(flat_texts, language)
+                translated_qs = []
+                pos = 0
+                for q in questions_en:
+                    tr_q = tr_flat[pos]; pos += 1
+                    tr_opts = tr_flat[pos:pos + 4]; pos += 4
+                    tr_exp = tr_flat[pos]; pos += 1
+                    tr_misc = tr_flat[pos]; pos += 1
                     translated_qs.append({
                         "id": q["id"],
                         "type": q["type"],
                         "difficulty": q["difficulty"],
-                        "question": translation_service.translate_text(q["question"], language),
-                        "options": [translation_service.translate_text(opt, language) for opt in q["options"]],
+                        "question": tr_q,
+                        "options": tr_opts,
                         "correctAnswerIndex": q["correctAnswerIndex"],
-                        "explanation": translation_service.translate_text(q["explanation"], language),
-                        "commonMisconception": translation_service.translate_text(q["commonMisconception"], language),
+                        "explanation": tr_exp,
+                        "commonMisconception": tr_misc,
                     })
-                except Exception:
-                    translated_qs.append(q)
-            questions = translated_qs
+                questions = translated_qs
+            except Exception as e:
+                print(f"Assessment translation warning ({language}): {e}")
+                questions = questions_en
 
         return {
             "quizId": str(uuid.uuid4()),

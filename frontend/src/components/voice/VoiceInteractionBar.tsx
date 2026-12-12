@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Mic, MicOff, Volume2, VolumeX, Pause, Play, RotateCcw, AlertCircle } from 'lucide-react';
 import { LanguageCode } from '../../types';
+import { voiceEngine } from '../../utils/voiceEngine';
 
 interface VoiceInteractionBarProps {
   language: LanguageCode;
@@ -26,7 +27,8 @@ export const VoiceInteractionBar: React.FC<VoiceInteractionBarProps> = ({
   const recognitionRef = useRef<any>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
-  const stopFlagRef = useRef<boolean>(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const playGenRef = useRef<number>(0);
 
   const localeMap: Record<LanguageCode, string> = {
     kn: 'kn-IN',
@@ -90,8 +92,14 @@ export const VoiceInteractionBar: React.FC<VoiceInteractionBarProps> = ({
   }, [language, onTranscript]);
 
   const stopAllAudio = () => {
-    stopFlagRef.current = true;
+    playGenRef.current += 1;
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
     if (audioRef.current) {
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
       audioRef.current.pause();
       audioRef.current = null;
     }
@@ -99,7 +107,10 @@ export const VoiceInteractionBar: React.FC<VoiceInteractionBarProps> = ({
       URL.revokeObjectURL(audioUrlRef.current);
       audioUrlRef.current = null;
     }
-    window.speechSynthesis.cancel();
+    voiceEngine.stop();
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
     setIsSpeaking(false);
     setIsPaused(false);
     setIsLoadingAudio(false);
@@ -182,18 +193,21 @@ export const VoiceInteractionBar: React.FC<VoiceInteractionBarProps> = ({
   const startSpeaking = async () => {
     if (!textToSpeak) return;
     stopAllAudio();
-    stopFlagRef.current = false;
+    const myGen = playGenRef.current;
+    const controller = new AbortController();
+    abortRef.current = controller;
     setIsLoadingAudio(true);
 
     const sections = splitIntoSections(textToSpeak);
 
     try {
       for (let i = 0; i < sections.length; i++) {
-        if (stopFlagRef.current) break;
+        if (myGen !== playGenRef.current) return;
 
         const resp = await fetch('/api/speech/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
           body: JSON.stringify({
             text: sections[i],
             language,
@@ -202,17 +216,23 @@ export const VoiceInteractionBar: React.FC<VoiceInteractionBarProps> = ({
           })
         });
 
+        if (myGen !== playGenRef.current) return;
         if (!resp.ok) {
           throw new Error('Neural TTS unavailable');
         }
 
         const blob = await resp.blob();
-        if (stopFlagRef.current) break;
+        if (myGen !== playGenRef.current) return;
 
         const url = URL.createObjectURL(blob);
         audioUrlRef.current = url;
 
         await new Promise<void>((resolve, reject) => {
+          if (myGen !== playGenRef.current) {
+            URL.revokeObjectURL(url);
+            resolve();
+            return;
+          }
           const audio = new Audio(url);
           audioRef.current = audio;
           setIsLoadingAudio(false);
@@ -220,29 +240,31 @@ export const VoiceInteractionBar: React.FC<VoiceInteractionBarProps> = ({
           setIsPaused(false);
 
           audio.onended = () => {
+            if (audioUrlRef.current === url) audioUrlRef.current = null;
+            if (audioRef.current === audio) audioRef.current = null;
             URL.revokeObjectURL(url);
-            audioUrlRef.current = null;
-            // Natural pause between sections
-            setTimeout(resolve, 350);
+            setTimeout(resolve, 300);
           };
           audio.onerror = () => {
+            if (audioUrlRef.current === url) audioUrlRef.current = null;
+            if (audioRef.current === audio) audioRef.current = null;
             URL.revokeObjectURL(url);
-            audioUrlRef.current = null;
             reject(new Error('Audio playback failed'));
           };
           audio.play().catch(reject);
         });
       }
 
-      if (!stopFlagRef.current) {
+      if (myGen === playGenRef.current) {
         setIsSpeaking(false);
         setIsPaused(false);
       }
-    } catch (err) {
-      if (!stopFlagRef.current) {
-        setIsLoadingAudio(false);
-        playBrowserFallback(textToSpeak);
-      }
+    } catch (err: any) {
+      if (myGen !== playGenRef.current || err?.name === 'AbortError') return;
+      setIsLoadingAudio(false);
+      playBrowserFallback(textToSpeak);
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
     }
   };
 

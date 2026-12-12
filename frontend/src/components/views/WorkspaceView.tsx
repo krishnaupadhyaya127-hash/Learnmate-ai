@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   LessonData,
   LanguageCode,
@@ -33,6 +33,7 @@ interface WorkspaceViewProps {
   initialSubject?: string;
   initialDocId?: string | null;
   profile: StudentProfile;
+  onChangeLanguage?: (lang: LanguageCode) => void;
   onOpenAssessments: (topic: string, subject: string) => void;
   onOpenTeachBack: (topic: string, subject: string) => void;
   onOpenLanguageBridge: (topic: string, lang: LanguageCode) => void;
@@ -43,6 +44,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   initialSubject = 'Physics',
   initialDocId = null,
   profile,
+  onChangeLanguage,
   onOpenAssessments,
   onOpenTeachBack,
   onOpenLanguageBridge
@@ -76,6 +78,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const [selectedMarks, setSelectedMarks] = useState<number>(5);
   const [marksGuide, setMarksGuide] = useState<ExamMarksGuide | null>(null);
   const [isLoadingMarksGuide, setIsLoadingMarksGuide] = useState<boolean>(false);
+  const lessonReqIdRef = useRef<number>(0);
 
   const explanationModes: Array<{ id: ExplanationModeId; label: string; icon: string }> = [
     { id: 'simple', label: 'Simple', icon: '🌱' },
@@ -88,12 +91,13 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
   // Load lesson
   const loadLesson = async (overrideMode?: ExplanationModeId, overrideLang?: LanguageCode, targetTopic?: string, targetSubject?: string) => {
+    const reqId = ++lessonReqIdRef.current;
     setIsLoading(true);
     try {
       const mode = overrideMode || explanationMode;
       const lang = overrideLang || language;
-      const t = targetTopic || topic;
-      const s = targetSubject || subject;
+      const t = targetTopic !== undefined ? targetTopic : topic;
+      const s = targetSubject !== undefined ? targetSubject : subject;
       const data = await api.generateLesson({
         topic: t,
         subject: s,
@@ -103,6 +107,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
         document_id: initialDocId,
         user_id: profile.id
       });
+      if (reqId !== lessonReqIdRef.current) return;
       setLesson(data);
       if (data.topic && data.topic !== t) {
         setTopic(data.topic);
@@ -114,19 +119,33 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     } catch (err) {
       console.error("Error loading lesson:", err);
     } finally {
-      setIsLoading(false);
+      if (reqId === lessonReqIdRef.current) {
+        setIsLoading(false);
+      }
     }
   };
 
   useEffect(() => {
     if (initialTopic || initialDocId) {
       loadLesson(explanationMode, language, initialTopic, initialSubject || "General Academics");
-      if (initialTopic) fetchMarksGuide(selectedMarks);
+      if (initialTopic) fetchMarksGuide(selectedMarks, language);
     } else {
       setLesson(null);
       setIsLoading(false);
     }
   }, [initialTopic, initialSubject, initialDocId]);
+
+  // Sync Workspace language whenever user switches language from top Navigation bar
+  useEffect(() => {
+    if (profile.preferred_language && profile.preferred_language !== language) {
+      const nextLang = profile.preferred_language;
+      setLanguage(nextLang);
+      if (topic || initialDocId) {
+        loadLesson(explanationMode, nextLang);
+        if (topic) fetchMarksGuide(selectedMarks, nextLang);
+      }
+    }
+  }, [profile.preferred_language]);
 
   const handleModeChange = (newMode: ExplanationModeId) => {
     setExplanationMode(newMode);
@@ -135,7 +154,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
   const handleLanguageChange = (newLang: LanguageCode) => {
     setLanguage(newLang);
+    onChangeLanguage?.(newLang);
     loadLesson(explanationMode, newLang);
+    if (topic) fetchMarksGuide(selectedMarks, newLang);
   };
 
   const handleSendDoubt = async (e?: React.FormEvent) => {
@@ -169,11 +190,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   };
 
   // Fetch Marks Content Guide
-  const fetchMarksGuide = async (m: number) => {
+  const fetchMarksGuide = async (m: number, overrideLang?: LanguageCode) => {
     setSelectedMarks(m);
     setIsLoadingMarksGuide(true);
     try {
-      const res = await api.getExamMarksGuide(topic, m, subject, language);
+      const res = await api.getExamMarksGuide(topic, m, subject, overrideLang || language);
       setMarksGuide(res);
     } catch (err) {
       console.error("Marks guide error:", err);
@@ -333,6 +354,19 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
                   </div>
                 ) : lesson ? (
                   <>
+                    {lesson.translationWarning && (
+                      <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between gap-2">
+                        <span>{lesson.translationWarning}</span>
+                        <button
+                          type="button"
+                          onClick={() => loadLesson(explanationMode, language)}
+                          className="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold shrink-0"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    )}
+
                     {/* Summary Card */}
                     <div className="p-4 rounded-2xl bg-gradient-to-r from-teal-50 to-brand-50 border border-teal-200/80 text-xs leading-relaxed text-slate-800 font-medium flex items-start gap-3 shadow-2xs">
                       <Lightbulb className="w-5 h-5 text-brand-600 shrink-0 mt-0.5" />

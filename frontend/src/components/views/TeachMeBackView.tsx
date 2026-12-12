@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { TeachBackResult, LanguageCode } from '../../types';
 import { api } from '../../api';
 import {
@@ -17,6 +17,7 @@ import {
 interface TeachMeBackViewProps {
   initialTopic: string;
   initialSubject?: string;
+  initialDocId?: string | null;
   userId?: string;
   language?: LanguageCode;
   onReturnToWorkspace: (topic: string, subject: string) => void;
@@ -24,17 +25,23 @@ interface TeachMeBackViewProps {
 
 export const TeachMeBackView: React.FC<TeachMeBackViewProps> = ({
   initialTopic,
-  initialSubject = 'Physics',
+  initialSubject = 'General Academics',
+  initialDocId = null,
   userId = 'guest',
   language = 'en',
   onReturnToWorkspace
 }) => {
-  const [topic, setTopic] = useState<string>(initialTopic || "Newton's Second Law of Motion");
+  const [topic, setTopic] = useState<string>(initialTopic || "");
   const [subject, setSubject] = useState<string>(initialSubject);
   const [explanationText, setExplanationText] = useState<string>('');
   const [isListening, setIsListening] = useState<boolean>(false);
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
   const [result, setResult] = useState<TeachBackResult | null>(null);
+
+  useEffect(() => {
+    setTopic(initialTopic || "");
+    setSubject(initialSubject || "General Academics");
+  }, [initialTopic, initialSubject, initialDocId]);
 
   const handleVoiceToggle = () => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -73,10 +80,11 @@ export const TeachMeBackView: React.FC<TeachMeBackViewProps> = ({
     try {
       const res = await api.evaluateTeachBack({
         user_id: userId,
-        topic,
+        topic: topic || "Study Concept",
         subject,
         student_explanation: explanationText,
-        input_language: language
+        input_language: language,
+        document_id: initialDocId
       });
       setResult(res);
     } catch (err) {

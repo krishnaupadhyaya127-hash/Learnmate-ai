@@ -61,6 +61,12 @@ export const LanguageBridgeView: React.FC<LanguageBridgeViewProps> = ({
   }, [initialTopic, initialDocId]);
 
   useEffect(() => {
+    if (regionalLanguage && regionalLanguage !== 'en' && regionalLanguage !== lang) {
+      setLang(regionalLanguage);
+    }
+  }, [regionalLanguage]);
+
+  useEffect(() => {
     loadBridge();
     return () => {
       voiceEngine.stop();
