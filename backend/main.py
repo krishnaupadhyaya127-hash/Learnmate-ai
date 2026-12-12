@@ -6,6 +6,7 @@ import hashlib
 from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -355,7 +356,7 @@ async def upload_document(
         filename = f.filename or "uploaded_file"
         files_data.append((contents, filename))
 
-    res = document_service.process_multiple_files(files_data, user_id, title)
+    res = await run_in_threadpool(document_service.process_multiple_files, files_data, user_id, title)
     return res
 
 # --- Teaching & Lessons ---

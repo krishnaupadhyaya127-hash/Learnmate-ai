@@ -293,39 +293,28 @@ All values in the left subtree are strictly LESS than the node's value; all valu
         return ""
 
     def _run_tesseract_ocr(self, image_path: Path) -> str:
-        """Multi-pass Tesseract OCR supporting raw images, EXIF-rotated photos, sparse/boxed text, and dark-mode screenshots."""
+        """Fast multi-pass Tesseract OCR bounded for low-CPU cloud containers (downscales >1600px, max 3 passes)."""
         tess = shutil.which("tesseract")
         if not tess:
             return ""
+        import time as _time
+        t_start = _time.monotonic()
 
-        def _exec_tess(target: Path, psms: Tuple[str, ...]) -> str:
-            best = ""
-            for psm in psms:
-                try:
-                    proc = subprocess.run(
-                        [tess, str(target), "stdout", "--psm", psm],
-                        capture_output=True,
-                        text=True,
-                        timeout=20,
-                    )
-                    out = proc.stdout.strip() if proc.returncode == 0 else ""
-                    if len(out) > len(best):
-                        best = out
-                    if len(best) >= 40:
-                        return best
-                except Exception:
-                    pass
-            return best
+        def _exec_tess(target: Path, psm: str) -> str:
+            if _time.monotonic() - t_start > 14.0:
+                return ""
+            try:
+                proc = subprocess.run(
+                    [tess, str(target), "stdout", "--psm", psm],
+                    capture_output=True,
+                    text=True,
+                    timeout=8,
+                )
+                return proc.stdout.strip() if proc.returncode == 0 else ""
+            except Exception:
+                return ""
 
         best_text = ""
-
-        # Pass 1: Original file directly (preserves exact behaviour for already-clean images)
-        raw_out = _exec_tess(image_path, ("6", "3", "11"))
-        if len(raw_out) >= 40:
-            return raw_out
-        best_text = raw_out
-
-        # Pass 2 & 3: Safe EXIF-transpose, grayscale, autocontrast, upscale, and dark-mode inversion
         tmp_path = image_path.parent / f"_ocr_prep_{image_path.stem}.png"
         try:
             with Image.open(image_path) as im:
@@ -334,28 +323,41 @@ All values in the left subtree are strictly LESS than the node's value; all valu
                 except Exception:
                     pass
                 gray = ImageOps.grayscale(im)
-                if gray.width < 1100:
-                    scale = min(4, max(2, int(1400 / max(1, gray.width))))
+                # Downscale huge phone camera photos (>1600px) so 0.1-CPU Render finishes in ~2-4s instead of 30s+
+                if gray.width > 1600 or gray.height > 2000:
+                    gray.thumbnail((1600, 2000), Image.Resampling.LANCZOS)
+                elif gray.width < 900:
+                    scale = min(3, max(2, int(1200 / max(1, gray.width))))
                     gray = gray.resize((gray.width * scale, gray.height * scale), Image.Resampling.LANCZOS)
 
                 prep = ImageOps.autocontrast(gray, cutoff=1)
                 prep.save(tmp_path, format="PNG")
-                prep_out = _exec_tess(tmp_path, ("3", "6", "11"))
-                if len(prep_out) > len(best_text):
-                    best_text = prep_out
-                if len(best_text) >= 40:
+
+                # Pass 1: --psm 6 (uniform block of printed/handwritten notes)
+                out1 = _exec_tess(tmp_path, "6")
+                if len(out1) >= 25:
+                    return out1
+                best_text = out1
+
+                # Pass 2: --psm 3 (auto page segmentation for multi-column/tables)
+                out2 = _exec_tess(tmp_path, "3")
+                if len(out2) > len(best_text):
+                    best_text = out2
+                if len(best_text) >= 25:
                     return best_text
 
-                # Dark-mode screenshot pass (white text on dark background)
-                mean_luma = ImageStat.Stat(gray).mean[0]
-                if mean_luma < 125:
+                # Pass 3: Dark-mode screenshot inversion (only if dark background)
+                if ImageStat.Stat(gray).mean[0] < 125:
                     inv = ImageOps.autocontrast(ImageOps.invert(gray), cutoff=1)
                     inv.save(tmp_path, format="PNG")
-                    inv_out = _exec_tess(tmp_path, ("6", "11", "3"))
-                    if len(inv_out) > len(best_text):
-                        best_text = inv_out
+                    out3 = _exec_tess(tmp_path, "6")
+                    if len(out3) > len(best_text):
+                        best_text = out3
         except Exception as e:
-            print(f"Tesseract OCR prep error: {e}")
+            print(f"Tesseract OCR error: {e}")
+            raw_fallback = _exec_tess(image_path, "6")
+            if len(raw_fallback) > len(best_text):
+                best_text = raw_fallback
         finally:
             if tmp_path.exists():
                 try:
