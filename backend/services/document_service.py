@@ -293,56 +293,70 @@ All values in the left subtree are strictly LESS than the node's value; all valu
         return ""
 
     def _run_tesseract_ocr(self, image_path: Path) -> str:
-        """Runs Tesseract OCR CLI directly on the uploaded image (matching proven working behavior), with --psm 3 and downscale fallback."""
+        """Fast Docker-tuned Tesseract OCR (OMP_THREAD_LIMIT=1 + downscaling >1500px before Pass 1)."""
         tess = shutil.which("tesseract")
         if not tess:
             return ""
 
-        # 1. Exact proven command on original image (--psm 6)
-        for psm in ("6", "3"):
+        tess_env = {**os.environ, "OMP_THREAD_LIMIT": "1"}
+
+        def _exec_tess(target: Path, psm: str, timeout_sec: int = 18) -> str:
             try:
                 proc = subprocess.run(
-                    [tess, str(image_path), "stdout", "--psm", psm],
+                    [tess, str(target), "stdout", "--psm", psm],
                     capture_output=True,
                     text=True,
-                    timeout=25,
+                    timeout=timeout_sec,
+                    env=tess_env,
                 )
-                if proc.returncode == 0 and len(proc.stdout.strip()) >= 8:
-                    return proc.stdout.strip()
+                return proc.stdout.strip() if proc.returncode == 0 else ""
             except Exception as e:
                 print(f"Tesseract OCR (--psm {psm}) error: {e}")
+                return ""
 
-        # 2. Fallback: EXIF-transpose + downscale if original timed out or was dark-mode
         tmp_path = image_path.parent / f"_ocr_prep_{image_path.stem}.png"
+        target_for_ocr = image_path
+        is_dark_bg = False
+
         try:
             with Image.open(image_path) as im:
                 try:
                     im = ImageOps.exif_transpose(im)
                 except Exception:
                     pass
+                w, h = im.size
                 gray = ImageOps.grayscale(im)
-                if gray.width > 1600 or gray.height > 2000:
-                    gray.thumbnail((1600, 2000), Image.Resampling.LANCZOS)
-                if ImageStat.Stat(gray).mean[0] < 125:
-                    gray = ImageOps.invert(gray)
-                gray.save(tmp_path, format="PNG")
-            proc = subprocess.run(
-                [tess, str(tmp_path), "stdout", "--psm", "6"],
-                capture_output=True,
-                text=True,
-                timeout=20,
-            )
-            if proc.returncode == 0 and proc.stdout.strip():
-                return proc.stdout.strip()
+                is_dark_bg = ImageStat.Stat(gray).mean[0] < 120
+                # If large camera/WhatsApp image (>1500px) or rotated/dark, normalize size once to avoid >25s 0.1-CPU lag
+                if w > 1500 or h > 1900 or is_dark_bg:
+                    target_img = gray if is_dark_bg else im
+                    if w > 1500 or h > 1900:
+                        target_img.thumbnail((1500, 1900), Image.Resampling.LANCZOS)
+                    if is_dark_bg:
+                        target_img = ImageOps.invert(target_img)
+                    target_img.save(tmp_path, format="PNG")
+                    target_for_ocr = tmp_path
         except Exception as e:
-            print(f"Tesseract fallback OCR error: {e}")
+            print(f"Tesseract image prep warning: {e}")
+            target_for_ocr = image_path
+
+        try:
+            # Pass 1: Proven --psm 6
+            out6 = _exec_tess(target_for_ocr, "6", timeout_sec=18)
+            if len(out6) >= 12:
+                return out6
+
+            # Pass 2: --psm 3 (auto layout / columns / tables)
+            out3 = _exec_tess(target_for_ocr, "3", timeout_sec=18)
+            if len(out3) > len(out6):
+                return out3
+            return out6
         finally:
             if tmp_path.exists():
                 try:
                     tmp_path.unlink()
                 except Exception:
                     pass
-        return ""
 
     def _run_rapidocr(self, image_path: Path) -> str:
         """Pure-Python ONNX OCR fallback for Linux/Render environments without system tesseract."""

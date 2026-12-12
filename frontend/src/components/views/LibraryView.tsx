@@ -129,6 +129,65 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onStudyTopic, userId =
     setSelectedItems([]);
   };
 
+  const optimizeImageForUpload = async (file: File): Promise<File> => {
+    const isImage = file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|bmp)$/i.test(file.name);
+    if (!isImage || file.size < 350 * 1024) return file;
+
+    return new Promise((resolve) => {
+      const img = new Image();
+      const objUrl = URL.createObjectURL(file);
+      img.onload = () => {
+        try {
+          const maxDim = 1450;
+          let { width, height } = img;
+          if (width <= maxDim && height <= maxDim && file.size < 700 * 1024) {
+            URL.revokeObjectURL(objUrl);
+            resolve(file);
+            return;
+          }
+          if (width > maxDim || height > maxDim) {
+            const ratio = Math.min(maxDim / width, maxDim / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            URL.revokeObjectURL(objUrl);
+            resolve(file);
+            return;
+          }
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          canvas.toBlob(
+            (blob) => {
+              URL.revokeObjectURL(objUrl);
+              if (blob && blob.size < file.size) {
+                const outName = file.name.replace(/\.[^.]+$/, '') + '.jpg';
+                resolve(new File([blob], outName, { type: 'image/jpeg' }));
+              } else {
+                resolve(file);
+              }
+            },
+            'image/jpeg',
+            0.88
+          );
+        } catch {
+          URL.revokeObjectURL(objUrl);
+          resolve(file);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        resolve(file);
+      };
+      img.src = objUrl;
+    });
+  };
+
   const handleUploadAndAnalyse = async () => {
     if (selectedItems.length === 0) {
       setUploadError("Please select at least one image or PDF to upload and analyse.");
@@ -141,15 +200,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onStudyTopic, userId =
     setUploadMessage(null);
     setJustUploadedDoc(null);
     setUploadProgress(15);
-    setUploadStatusText(`Uploading ${selectedItems.length} ${selectedItems.length === 1 ? 'file' : 'pages in order'}...`);
+    setUploadStatusText(`Optimizing & uploading ${selectedItems.length} ${selectedItems.length === 1 ? 'file' : 'pages in order'}...`);
 
     const progressTimer = window.setInterval(() => {
-      setUploadProgress(prev => (prev < 82 ? prev + 12 : prev));
-    }, 350);
+      setUploadProgress(prev => (prev < 85 ? prev + 8 : prev));
+    }, 600);
 
     try {
-      setUploadStatusText("Extracting educational text, formulas & structure...");
-      const filesInOrder = selectedItems.map(item => item.file);
+      const filesInOrder = await Promise.all(selectedItems.map(item => optimizeImageForUpload(item.file)));
+      setUploadStatusText("Extracting educational text, formulas & building RAG index...");
       const res = await api.uploadDocument(filesInOrder, customTitle.trim() || undefined, userId);
 
       clearInterval(progressTimer);

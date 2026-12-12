@@ -13,10 +13,11 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Prevent Python from writing .pyc and enable unbuffered output
+# Prevent Python from writing .pyc, enable unbuffered output, and stop Tesseract OpenMP thread thrashing on 0.1-vCPU containers
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONPATH=/app
+ENV OMP_THREAD_LIMIT=1
 
 # Install system curl for healthcheck and tesseract-ocr for offline image OCR
 RUN apt-get update && apt-get install -y --no-install-recommends \

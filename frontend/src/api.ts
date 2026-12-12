@@ -95,11 +95,41 @@ export const api = {
     if (title) formData.append('title', title);
     formData.append('user_id', userId);
 
-    const res = await fetch(`${BASE_URL}/documents/upload`, {
-      method: 'POST',
-      body: formData
-    });
-    return res.json();
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 90000);
+    try {
+      const res = await fetch(`${BASE_URL}/documents/upload`, {
+        method: 'POST',
+        body: formData,
+        signal: controller.signal
+      });
+      const rawText = await res.text();
+      try {
+        const parsed = JSON.parse(rawText);
+        if (!res.ok && parsed && !parsed.error) {
+          return { readable: false, status: 'error', error: parsed.detail || `Server returned status ${res.status}` };
+        }
+        return parsed;
+      } catch {
+        return {
+          readable: false,
+          status: 'error',
+          error: res.status === 502 || res.status === 504
+            ? 'Server took too long to process this file (cloud free-tier timeout). Try uploading 1–2 cropped/clear pages at a time or a PDF.'
+            : `Unexpected server response (HTTP ${res.status}). Please retry in a few seconds.`
+        };
+      }
+    } catch (err: any) {
+      return {
+        readable: false,
+        status: 'error',
+        error: err?.name === 'AbortError'
+          ? 'Upload timed out after 90 seconds. Try uploading a PDF or 1–2 pages at a time.'
+          : `Network error during upload: ${String(err)}`
+      };
+    } finally {
+      window.clearTimeout(timeoutId);
+    }
   },
 
   async generateLesson(params: {
