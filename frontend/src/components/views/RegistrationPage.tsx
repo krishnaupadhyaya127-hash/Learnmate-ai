@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { AcademicLevel, LanguageCode, StudentProfile } from '../../types';
 import { api } from '../../api';
-import { BookOpen, Sparkles, Phone, User, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
+import { BookOpen, Sparkles, Phone, User, ArrowRight, ShieldCheck, AlertCircle, Layers, Mic, Languages } from 'lucide-react';
 
 interface RegistrationPageProps {
   onAuthenticated: (profile: StudentProfile) => void;
@@ -63,176 +63,207 @@ export const RegistrationPage: React.FC<RegistrationPageProps> = ({ onAuthentica
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-teal-900 via-slate-900 to-indigo-950 flex flex-col justify-center items-center px-4 py-10">
-      <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-white/20 overflow-hidden">
-        {/* Header Branding */}
-        <div className="bg-gradient-to-r from-teal-700 via-emerald-600 to-indigo-700 p-6 sm:p-8 text-white text-center">
-          <div className="w-12 h-12 rounded-2xl bg-white/20 backdrop-blur mx-auto flex items-center justify-center mb-3 shadow-sm">
-            <BookOpen className="w-6 h-6 text-white" />
-          </div>
-          <h1 className="text-2xl font-black tracking-tight">LEARNMATE AI</h1>
-          <div className="inline-flex items-center gap-1.5 mt-1 px-3 py-0.5 rounded-full bg-white/15 text-[11px] font-extrabold uppercase tracking-wider">
-            <Sparkles className="w-3 h-3 text-amber-300" />
+    <div className="min-h-screen hero-spatial flex flex-col justify-center items-center px-4 py-10">
+      <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+        {/* Left Spatial Identity Panel */}
+        <div className="lg:col-span-5 text-white space-y-5 px-2">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-xs font-extrabold uppercase tracking-wider text-cyan-200">
+            <Sparkles className="w-3.5 h-3.5 text-cyan-300" />
             <span>LEARN WITHOUT FEAR</span>
           </div>
-          <p className="text-xs text-teal-100 mt-2">
-            "Your language. Your pace. Your understanding."
+          <h1 className="text-3xl sm:text-4xl font-black tracking-tight leading-tight">
+            LEARNMATE <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-teal-200 to-indigo-300">AI</span>
+          </h1>
+          <p className="text-sm text-slate-200 leading-relaxed">
+            "Your language. Your pace. Your understanding." Upload your notes, explore spatial interactive visuals, and learn comfortably in your preferred language.
           </p>
+
+          <div className="space-y-2.5 pt-2">
+            {[
+              { icon: Layers, text: 'Upload multi-page notes & textbooks' },
+              { icon: Languages, text: 'Full Kannada, Telugu, Hindi & English lessons' },
+              { icon: Mic, text: 'Voice-first doubts & Teach Me Back coaching' }
+            ].map((item, i) => {
+              const Icon = item.icon;
+              return (
+                <div key={i} className="flex items-center gap-3 p-3 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 text-xs font-semibold text-slate-100">
+                  <div className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center text-cyan-300 shrink-0">
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <span>{item.text}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Mode Switcher */}
-        <div className="p-6 sm:p-8 space-y-5">
-          <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-2xl">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('register');
-                setErrorMsg(null);
-              }}
-              className={`py-2 rounded-xl text-xs font-extrabold transition-all ${
-                mode === 'register'
-                  ? 'bg-white text-brand-800 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              New Student
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('login');
-                setErrorMsg(null);
-              }}
-              className={`py-2 rounded-xl text-xs font-extrabold transition-all ${
-                mode === 'login'
-                  ? 'bg-white text-brand-800 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Returning Student
-            </button>
+        {/* Right Readable Glass Registration Card */}
+        <div className="lg:col-span-7 bg-white/95 backdrop-blur-xl rounded-3xl shadow-2xl border border-white/80 overflow-hidden">
+          <div className="px-6 sm:px-8 pt-6 pb-4 border-b border-slate-100 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary-600 to-teal-600 flex items-center justify-center text-white">
+                <BookOpen className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-base font-black text-slate-900">Student Portal</h2>
+                <p className="text-[11px] text-slate-500">Your personal learning workspace</p>
+              </div>
+            </div>
           </div>
 
-          {errorMsg && (
-            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-              <span>{errorMsg}</span>
+          <div className="p-6 sm:p-8 space-y-5">
+            <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-2xl">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('register');
+                  setErrorMsg(null);
+                }}
+                className={`py-2 rounded-xl text-xs font-extrabold transition-all ${
+                  mode === 'register'
+                    ? 'bg-white text-primary-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                New Student
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setErrorMsg(null);
+                }}
+                className={`py-2 rounded-xl text-xs font-extrabold transition-all ${
+                  mode === 'login'
+                    ? 'bg-white text-primary-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Returning Student
+              </button>
             </div>
-          )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {mode === 'register' && (
+            {errorMsg && (
+              <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {mode === 'register' && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    Full Name <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                    <input
+                      type="text"
+                      required
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Enter your full name"
+                      className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none text-sm font-medium bg-white"
+                    />
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Full Name <span className="text-rose-500">*</span>
+                  Mobile Number <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                  <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                   <input
-                    type="text"
+                    type="tel"
                     required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Enter your full name"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 focus:border-brand-500 focus:ring-2 focus:ring-brand-200 outline-none text-sm font-medium"
+                    value={mobileNumber}
+                    onChange={(e) => setMobileNumber(e.target.value)}
+                    placeholder="10-digit mobile number"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none text-sm font-medium bg-white"
                   />
                 </div>
+                <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Your number is hashed privately and never shared publicly.</span>
+                </p>
               </div>
-            )}
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                Mobile Number <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                <input
-                  type="tel"
-                  required
-                  value={mobileNumber}
-                  onChange={(e) => setMobileNumber(e.target.value)}
-                  placeholder="10-digit mobile number"
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 focus:border-brand-500 focus:ring-2 focus:ring-brand-200 outline-none text-sm font-medium"
-                />
-              </div>
-              <p className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Your number is hashed privately and never shared publicly.</span>
-              </p>
-            </div>
-
-            {mode === 'register' && (
-              <>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                    Academic Level (Optional)
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    {[
-                      { id: 'school', label: 'School' },
-                      { id: 'pu', label: 'PU / 11-12' },
-                      { id: 'degree', label: 'Degree / B.E.' }
-                    ].map(opt => (
-                      <button
-                        type="button"
-                        key={opt.id}
-                        onClick={() => setAcademicLevel(opt.id as AcademicLevel)}
-                        className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all ${
-                          academicLevel === opt.id
-                            ? 'bg-brand-50 border-brand-500 text-brand-800'
-                            : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
+              {mode === 'register' && (
+                <>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                      Academic Level (Optional)
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { id: 'school', label: 'School' },
+                        { id: 'pu', label: 'PU / 11-12' },
+                        { id: 'degree', label: 'Degree / B.E.' }
+                      ].map(opt => (
+                        <button
+                          type="button"
+                          key={opt.id}
+                          onClick={() => setAcademicLevel(opt.id as AcademicLevel)}
+                          className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all ${
+                            academicLevel === opt.id
+                              ? 'bg-indigo-50 border-primary-500 text-primary-700'
+                              : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                    Preferred Language (Optional)
-                  </label>
-                  <div className="grid grid-cols-4 gap-2">
-                    {[
-                      { code: 'en', label: 'English' },
-                      { code: 'kn', label: 'ಕನ್ನಡ' },
-                      { code: 'hi', label: 'हिन्दी' },
-                      { code: 'te', label: 'తెలుగు' }
-                    ].map(l => (
-                      <button
-                        type="button"
-                        key={l.code}
-                        onClick={() => setPreferredLanguage(l.code as LanguageCode)}
-                        className={`py-2 px-1 rounded-xl text-xs font-bold border transition-all ${
-                          preferredLanguage === l.code
-                            ? 'bg-teal-50 border-teal-500 text-teal-800'
-                            : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        {l.label}
-                      </button>
-                    ))}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                      Preferred Language (Optional)
+                    </label>
+                    <div className="grid grid-cols-4 gap-2">
+                      {[
+                        { code: 'en', label: 'English' },
+                        { code: 'kn', label: 'ಕನ್ನಡ' },
+                        { code: 'hi', label: 'हिन्दी' },
+                        { code: 'te', label: 'తెలుగు' }
+                      ].map(l => (
+                        <button
+                          type="button"
+                          key={l.code}
+                          onClick={() => setPreferredLanguage(l.code as LanguageCode)}
+                          className={`py-2 px-1 rounded-xl text-xs font-bold border transition-all ${
+                            preferredLanguage === l.code
+                              ? 'bg-teal-50 border-teal-500 text-teal-800'
+                              : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          {l.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              </>
-            )}
+                </>
+              )}
 
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-brand-600 to-teal-600 hover:from-brand-700 hover:to-teal-700 disabled:opacity-60 text-white font-black text-sm shadow-md flex items-center justify-center gap-2 transition-all"
-            >
-              <span>
-                {isSubmitting
-                  ? 'Please wait...'
-                  : mode === 'register'
-                  ? 'Create My Account & Start Learning'
-                  : 'Sign In to My Dashboard'}
-              </span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </form>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="w-full py-3 rounded-xl bg-gradient-to-r from-primary-600 via-violet-600 to-teal-600 hover:opacity-95 disabled:opacity-60 text-white font-black text-sm shadow-md flex items-center justify-center gap-2 transition-all"
+              >
+                <span>
+                  {isSubmitting
+                    ? 'Please wait...'
+                    : mode === 'register'
+                    ? 'Create My Account & Start Learning'
+                    : 'Sign In to My Dashboard'}
+                </span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
         </div>
       </div>
     </div>

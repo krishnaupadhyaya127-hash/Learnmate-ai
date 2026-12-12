@@ -184,32 +184,33 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-5 animate-in fade-in duration-300">
-      {/* Top Workspace Header Bar */}
-      <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm mb-5 flex flex-wrap items-center justify-between gap-4">
+      {/* Top Workspace Liquid Glass Header Bar */}
+      <div className="glass-card p-5 mb-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-black px-3 py-1 rounded-full bg-gradient-to-r from-teal-50 to-brand-50 text-teal-900 border border-teal-200 shadow-2xs">
+            <span className="text-xs font-black px-3 py-1 rounded-full bg-indigo-50 text-primary-700 border border-indigo-200/80 shadow-2xs">
               {subject}
             </span>
             <span className="text-xs text-slate-500 font-semibold">• {profile.academic_level?.toUpperCase()} Track</span>
             {lesson?.documentId && (
-              <span className="text-[11px] font-bold text-teal-800 bg-teal-50 px-2.5 py-0.5 rounded-full border border-teal-200 flex items-center gap-1 shadow-2xs">
+              <span className="text-[11px] font-bold text-teal-800 bg-teal-50/90 px-2.5 py-0.5 rounded-full border border-teal-200 flex items-center gap-1 shadow-2xs">
                 <FileText className="w-3 h-3 text-teal-600" /> Grounded in Uploaded Material
               </span>
             )}
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">{topic}</h1>
+          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1.5 tracking-tight">
+            {topic || "Select a Study Material or Topic"}
+          </h1>
         </div>
 
         {/* Feature Action Buttons */}
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Prominent Exam Marks Predictor Tab Trigger */}
           <button
             onClick={() => setActiveWorkspaceTab(activeWorkspaceTab === 'marks_guide' ? 'lesson' : 'marks_guide')}
             className={`px-4 py-2.5 rounded-2xl font-black text-xs transition-all flex items-center gap-2 shadow-sm ${
               activeWorkspaceTab === 'marks_guide'
-                ? 'bg-amber-600 text-white shadow-amber-600/25 ring-2 ring-amber-400'
-                : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white shadow-md hover:scale-102'
+                ? 'bg-amber-600 text-white ring-2 ring-amber-300'
+                : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:opacity-95 text-white shadow-md'
             }`}
           >
             <Target className="w-4 h-4" />
@@ -218,25 +219,25 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
           <button
             onClick={() => onOpenTeachBack(topic, subject)}
-            className="px-3.5 py-2.5 rounded-2xl bg-purple-50 text-purple-800 hover:bg-purple-100 border border-purple-200 font-extrabold text-xs transition-colors flex items-center gap-1.5 shadow-2xs"
+            className="px-3.5 py-2.5 rounded-2xl bg-violet-50/90 text-violet-800 hover:bg-violet-100 border border-violet-200 font-extrabold text-xs transition-colors flex items-center gap-1.5"
             title="Explain concept in your own words"
           >
-            <Mic className="w-3.5 h-3.5 text-purple-600" />
+            <Mic className="w-3.5 h-3.5 text-violet-600" />
             <span>Teach Me Back</span>
           </button>
 
           <button
             onClick={() => onOpenLanguageBridge(topic, language)}
-            className="px-3.5 py-2.5 rounded-2xl bg-indigo-50 text-indigo-800 hover:bg-indigo-100 border border-indigo-200 font-extrabold text-xs transition-colors flex items-center gap-1.5 shadow-2xs"
+            className="px-3.5 py-2.5 rounded-2xl bg-indigo-50/90 text-primary-700 hover:bg-indigo-100 border border-indigo-200 font-extrabold text-xs transition-colors flex items-center gap-1.5"
             title="Bridge regional understanding to academic English"
           >
-            <Languages className="w-3.5 h-3.5 text-indigo-600" />
+            <Languages className="w-3.5 h-3.5 text-primary-600" />
             <span>Language Bridge</span>
           </button>
 
           <button
             onClick={() => onOpenAssessments(topic, subject)}
-            className="px-3.5 py-2.5 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-xs transition-all flex items-center gap-1.5 shadow-sm"
+            className="px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:opacity-95 text-white font-extrabold text-xs transition-all flex items-center gap-1.5 shadow-sm"
           >
             <Award className="w-3.5 h-3.5" />
             <span>Voice Assessment</span>
@@ -246,16 +247,16 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
       {/* SPLIT-SCREEN WORKSPACE CONTAINER */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* ================= LEFT SIDE: TEACHING OR MARKS PREDICTOR ================= */}
-        <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200/90 shadow-sm flex flex-col overflow-hidden min-h-[700px]">
+        {/* ================= LEFT SIDE: HIGH-READABILITY STUDY SURFACE ================= */}
+        <div className="lg:col-span-7 study-surface flex flex-col overflow-hidden min-h-[700px]">
           {/* Main View Mode Tabs (Lesson vs Marks Guide) */}
-          <div className="p-3 bg-slate-50/90 border-b border-slate-100 flex items-center justify-between gap-2 overflow-x-auto scrollbar-none">
+          <div className="p-3 bg-slate-50/80 backdrop-blur border-b border-slate-200/70 flex items-center justify-between gap-2 overflow-x-auto scrollbar-none">
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setActiveWorkspaceTab('lesson')}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 ${
                   activeWorkspaceTab === 'lesson'
-                    ? 'bg-brand-600 text-white shadow-xs'
+                    ? 'bg-primary-600 text-white shadow-xs'
                     : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
                 }`}
               >
@@ -277,13 +278,13 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
             </div>
 
             {/* Language Quick Toggle */}
-            <div className="flex items-center gap-1 shrink-0 bg-white p-1 rounded-xl border border-slate-200 text-xs font-medium">
+            <div className="flex items-center gap-1 shrink-0 bg-white/90 p-1 rounded-xl border border-slate-200 text-xs font-medium">
               {(['kn', 'en', 'hi', 'te'] as LanguageCode[]).map(lc => (
                 <button
                   key={lc}
                   onClick={() => handleLanguageChange(lc)}
                   className={`px-2 py-0.5 rounded-lg text-[11px] font-black uppercase transition-all ${
-                    language === lc ? 'bg-teal-600 text-white shadow-xs' : 'text-slate-500 hover:text-slate-900'
+                    language === lc ? 'bg-primary-600 text-white shadow-xs' : 'text-slate-500 hover:text-slate-900'
                   }`}
                 >
                   {lc}

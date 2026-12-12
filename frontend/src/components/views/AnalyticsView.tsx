@@ -68,7 +68,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ userId = 'guest', 
         <>
           {/* Top Metric Cards */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
+            <div className="glass-card p-5">
               <span className="text-xs text-slate-400 font-semibold uppercase">Total Topics Studied</span>
               <div className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
                 {analytics.distinctTopics}
@@ -76,7 +76,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ userId = 'guest', 
               <div className="text-[11px] text-teal-700 font-medium mt-1">Deep conceptual depth</div>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
+            <div className="glass-card p-5">
               <span className="text-xs text-slate-400 font-semibold uppercase">Active Lessons</span>
               <div className="text-2xl sm:text-3xl font-black text-teal-700 mt-1">
                 {analytics.totalLessons}
@@ -84,15 +84,15 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ userId = 'guest', 
               <div className="text-[11px] text-slate-500 font-medium mt-1">Multilingual sessions</div>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
+            <div className="glass-card p-5">
               <span className="text-xs text-slate-400 font-semibold uppercase">Average Quiz Mastery</span>
-              <div className="text-2xl sm:text-3xl font-black text-indigo-700 mt-1">
-                {analytics.averageQuizScore || 78}%
+              <div className="text-2xl sm:text-3xl font-black text-primary-700 mt-1">
+                {analytics.averageQuizScore ?? 0}%
               </div>
-              <div className="text-[11px] text-indigo-700 font-medium mt-1">Adaptive assessments</div>
+              <div className="text-[11px] text-primary-700 font-medium mt-1">Adaptive assessments</div>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
+            <div className="glass-card p-5">
               <span className="text-xs text-slate-400 font-semibold uppercase">Teach Me Back Mastery</span>
               <div className="text-2xl sm:text-3xl font-black text-purple-700 mt-1">
                 {analytics.teachBackStats?.averageConceptualScore || 85}%

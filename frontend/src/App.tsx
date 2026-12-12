@@ -184,7 +184,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800">
+    <div className="min-h-screen flex flex-col text-slate-800">
       {/* Top Navigation */}
       <Navbar
         currentTab={currentTab}
@@ -240,7 +240,9 @@ export const App: React.FC = () => {
           <AssessmentView
             initialTopic={activeTopic}
             initialSubject={activeSubject}
+            initialDocId={activeDocId}
             language={profile.preferred_language}
+            voiceSpeed={profile.voice_speed}
             userId={profile.id}
             onReteachInWorkspace={handleOpenWorkspace}
           />
@@ -259,7 +261,10 @@ export const App: React.FC = () => {
         {currentTab === 'language_bridge' && (
           <LanguageBridgeView
             initialTopic={activeTopic}
+            initialDocId={activeDocId}
+            userId={profile.id}
             regionalLanguage={profile.preferred_language}
+            voiceSpeed={profile.voice_speed}
             onStudyInWorkspace={handleOpenWorkspace}
           />
         )}
@@ -281,12 +286,12 @@ export const App: React.FC = () => {
       </main>
 
       {/* Footer */}
-      <footer className="bg-white border-t border-slate-200 py-6 px-4 sm:px-6 mt-12 text-center text-xs text-slate-500">
+      <footer className="glass-nav py-5 px-4 sm:px-6 mt-12 text-center text-xs text-slate-500">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span className="font-extrabold text-slate-900">LEARNMATE AI</span>
             <span>•</span>
-            <span className="font-semibold text-brand-700">LEARN WITHOUT FEAR.</span>
+            <span className="font-semibold text-primary-700">LEARN WITHOUT FEAR.</span>
           </div>
           <div>
             "Your language. Your pace. Your understanding." • Built for School, PU, and Engineering students.

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { QuizData, QuizResult, LanguageCode } from '../../types';
 import { api } from '../../api';
+import { voiceEngine } from '../../utils/voiceEngine';
 import {
   Award,
   CheckCircle2,
@@ -21,19 +22,23 @@ import {
 interface AssessmentViewProps {
   initialTopic: string;
   initialSubject?: string;
+  initialDocId?: string | null;
   language?: LanguageCode;
+  voiceSpeed?: number;
   userId?: string;
   onReteachInWorkspace: (topic: string, subject: string) => void;
 }
 
 export const AssessmentView: React.FC<AssessmentViewProps> = ({
   initialTopic,
-  initialSubject = 'Physics',
+  initialSubject = 'General Academics',
+  initialDocId = null,
   language = 'en',
+  voiceSpeed = 1.0,
   userId = 'guest',
   onReteachInWorkspace
 }) => {
-  const [topic, setTopic] = useState<string>(initialTopic || "Newton's Second Law of Motion");
+  const [topic, setTopic] = useState<string>(initialTopic || "");
   const [subject, setSubject] = useState<string>(initialSubject);
   const [quizLanguage, setQuizLanguage] = useState<LanguageCode>(language);
   const [quizData, setQuizData] = useState<QuizData | null>(null);
@@ -70,11 +75,11 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
     setQuizResult(null);
     setSelectedAnswers({});
     setVoiceHeardText('');
-    window.speechSynthesis.cancel();
+    voiceEngine.stop();
     setIsSpeakingQuestion(false);
 
     try {
-      const data = await api.getQuiz(topic, subject, targetLang);
+      const data = await api.getQuiz(topic, subject, targetLang, initialDocId, userId);
       setQuizData(data);
     } catch (err) {
       console.error("Quiz load err:", err);
@@ -84,8 +89,13 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
   };
 
   useEffect(() => {
+    setTopic(initialTopic || "");
+    setSubject(initialSubject || "General Academics");
+  }, [initialTopic, initialSubject, initialDocId]);
+
+  useEffect(() => {
     loadQuiz(quizLanguage);
-  }, [topic, subject, quizLanguage]);
+  }, [topic, subject, quizLanguage, initialDocId, userId]);
 
   // Read first question aloud when quiz loads
   useEffect(() => {
@@ -93,16 +103,14 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
       speakQuestion(quizData.questions[0], 1);
     }
     return () => {
-      window.speechSynthesis.cancel();
+      voiceEngine.stop();
     };
   }, [quizData]);
 
   const speakQuestion = (q: any, qNum: number) => {
-    window.speechSynthesis.cancel();
+    voiceEngine.stop();
 
     let cleanText = '';
-    const currentLocale = localeMap[quizLanguage] || 'en-IN';
-
     if (quizLanguage === 'kn') {
       cleanText = `ಪ್ರಶ್ನೆ ${qNum}: ${q.question}. ಆಯ್ಕೆ ಎ: ${q.options[0]}. ಆಯ್ಕೆ ಬಿ: ${q.options[1]}. ಆಯ್ಕೆ ಸಿ: ${q.options[2] || ''}. ಆಯ್ಕೆ ಡಿ: ${q.options[3] || ''}. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಉತ್ತರವನ್ನು ಹೇಳಿ.`;
     } else if (quizLanguage === 'te') {
@@ -113,19 +121,17 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
       cleanText = `Question ${qNum}: ${q.question}. Option A: ${q.options[0]}. Option B: ${q.options[1]}. Option C: ${q.options[2] || ''}. Option D: ${q.options[3] || ''}. Please speak your answer.`;
     }
 
-    const utterance = new SpeechSynthesisUtterance(cleanText);
-    utterance.lang = currentLocale;
-    utterance.rate = 0.93;
-
-    utterance.onstart = () => setIsSpeakingQuestion(true);
-    utterance.onend = () => setIsSpeakingQuestion(false);
-    utterance.onerror = () => setIsSpeakingQuestion(false);
-
-    window.speechSynthesis.speak(utterance);
+    voiceEngine.speakSegments(
+      [{ text: cleanText, language: quizLanguage, speed: voiceSpeed || 0.95 }],
+      {
+        onStart: () => setIsSpeakingQuestion(true),
+        onEnd: () => setIsSpeakingQuestion(false),
+      }
+    );
   };
 
   const stopAudio = () => {
-    window.speechSynthesis.cancel();
+    voiceEngine.stop();
     setIsSpeakingQuestion(false);
   };
 
@@ -253,10 +259,9 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
         spokenSummary = `Quiz completed! Your score is ${res.score} out of ${res.totalQuestions}. ${res.feedback}`;
       }
 
-      const feedbackUtterance = new SpeechSynthesisUtterance(spokenSummary);
-      feedbackUtterance.lang = currentLocale;
-      feedbackUtterance.rate = 0.95;
-      window.speechSynthesis.speak(feedbackUtterance);
+      voiceEngine.speakSegments([
+        { text: spokenSummary, language: quizLanguage, speed: voiceSpeed || 0.95 }
+      ]);
     } catch (err) {
       console.error("Evaluation err:", err);
     } finally {
@@ -266,20 +271,20 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6 animate-in fade-in duration-300">
-      {/* Assessment Header */}
-      <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/90 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+      {/* Assessment Liquid Glass Header */}
+      <div className="glass-card p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
         <div>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-black text-teal-800 uppercase tracking-wider bg-teal-50 px-3 py-1 rounded-full border border-teal-200 shadow-2xs">
+            <span className="text-xs font-black text-primary-700 uppercase tracking-wider bg-indigo-50 px-3 py-1 rounded-full border border-indigo-200 shadow-2xs">
               {quizLanguage === 'kn' ? 'ಧ್ವನಿ ಆಧಾರಿತ ಮೌಲ್ಯಮಾಪನ' : quizLanguage === 'te' ? 'వాయిస్ అసెస్‌మెంట్' : quizLanguage === 'hi' ? 'ध्वनि-आधारित मूल्यांकन' : 'Voice-First Assessment'}
             </span>
             <span className="text-xs text-slate-400 font-semibold">• {quizLanguage.toUpperCase()}</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
+          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1.5">
             {quizLanguage === 'kn' ? 'ಪರಿಕಲ್ಪನಾತ್ಮಕ ರಸಪ್ರಶ್ನೆ' : quizLanguage === 'te' ? 'కాన్సెప్ట్ క్విజ్' : quizLanguage === 'hi' ? 'संकल्पनात्मक प्रश्नोत्तरी' : 'Voice Conceptual Quiz'}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            {topic} ({subject})
+            {topic || 'Select a lesson or study material first'} ({subject})
           </p>
         </div>
 

@@ -44,13 +44,19 @@ export interface VisualParamControl {
 
 export interface VisualConcept {
   id: string;
+  family?: string;
   title: string;
   subject: string;
-  type: 'physics_simulation' | 'vector_interaction' | 'math_graph' | 'algorithm_visualizer' | 'chemistry_model';
+  type: string;
   description: string;
   formula: string;
   defaultParams: Record<string, any>;
   paramControls: VisualParamControl[];
+  visualData?: {
+    centerTopic: string;
+    nodes: string[];
+    comparisons: Array<{ left: string; right: string; detail: string }>;
+  };
   explanationSteps: VisualExplanationStep[];
   educationalVideos: Array<{ title: string; source: string; url: string }>;
 }

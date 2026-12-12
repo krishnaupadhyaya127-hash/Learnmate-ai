@@ -252,36 +252,127 @@ class VisualService:
             }
         }
 
-    def generate_dynamic_visual(self, topic: str, content: str = "", subject: str = "") -> Dict[str, Any]:
-        """Generates a dynamic visual specification tailored to the user's specific uploaded topic and notes."""
-        clean_topic = topic.strip()
-        sub = subject.strip() if subject and subject != "Uploaded Material" else "Study Material"
+    def _extract_source_terms(self, content: str, topic: str) -> Dict[str, Any]:
+        """Extracts real headings, steps, comparisons, and key concepts from uploaded content."""
+        import re
+        lines = [ln.strip() for ln in (content or "").split("\n") if len(ln.strip()) > 6]
+        clean_lines = [re.sub(r'^(#+\s*|\-\s*|\*\s*|\d+[\.\)]\s*)', '', ln).replace("**", "").strip() for ln in lines]
 
-        # Extract meaningful keywords from content
-        words = [w for w in content.split() if len(w) > 4 and w.isalpha()]
-        key_term_1 = words[0].title() if len(words) > 0 else "Input State"
-        key_term_2 = words[3].title() if len(words) > 3 else "Transformation"
-        key_term_3 = words[6].title() if len(words) > 6 else "Output Principle"
+        # Extract short labels (3-6 words) from lines
+        nodes: List[str] = []
+        for cl in clean_lines:
+            words = cl.split()
+            if 2 <= len(words) <= 8:
+                nodes.append(cl[:42])
+            elif len(words) > 8:
+                nodes.append(" ".join(words[:5]) + "...")
+            if len(nodes) >= 6:
+                break
+
+        if not nodes:
+            nodes = [topic[:36], "Core Mechanism", "Key Relationship", "Practical Outcome"]
+
+        # Detect comparisons (A vs B or colon pairs)
+        comparisons: List[Dict[str, str]] = []
+        for cl in clean_lines:
+            m_vs = re.search(r'([A-Za-z0-9\s]{3,28})\s+(?:vs\.?|versus)\s+([A-Za-z0-9\s]{3,28})', cl, re.IGNORECASE)
+            if m_vs:
+                comparisons.append({"left": m_vs.group(1).strip(), "right": m_vs.group(2).strip(), "detail": cl[:80]})
+            elif ":" in cl and len(cl.split(":", 1)[0]) < 32:
+                k, v = cl.split(":", 1)
+                comparisons.append({"left": k.strip(), "right": v.strip()[:55], "detail": cl[:80]})
+            if len(comparisons) >= 4:
+                break
+
+        return {"nodes": nodes, "comparisons": comparisons, "clean_lines": clean_lines}
+
+    def generate_dynamic_visual(self, topic: str, content: str = "", subject: str = "") -> Dict[str, Any]:
+        """
+        Visualization Decision Engine:
+        Analyses the educational nature of the topic and content, chooses the best
+        visualization family (flowchart, architecture, comparison, mindmap, timeline, math plot),
+        and populates it with real data extracted from the student's uploaded material.
+        """
+        clean_topic = topic.strip() or "Study Concept"
+        sub = subject.strip() if subject and subject not in ("Uploaded Material", "Subject") else "General Academics"
+        t_low = (clean_topic + " " + content[:1200]).lower()
+        extracted = self._extract_source_terms(content, clean_topic)
+        nodes = extracted["nodes"]
+        comparisons = extracted["comparisons"]
+
+        # Choose the most appropriate visualization family
+        if any(k in t_low for k in ["vs ", "versus", "difference between", "compare", "comparison", "types of", "advantages", "disadvantages"]) and len(comparisons) >= 1:
+            family = "comparison_matrix"
+            v_type = "comparison_diagram"
+            desc = f"Side-by-side comparison diagram illustrating the key distinctions and classifications in {clean_topic}."
+            steps = [
+                {"step": 1, "text": f"Compare primary dimension: {comparisons[0]['left']} vs {comparisons[0]['right']}.", "highlight": "comp0"},
+                {"step": 2, "text": "Examine structural differences and use-cases across each category.", "highlight": "comp1"},
+                {"step": 3, "text": "Synthesize when to apply each approach in exams and real problems.", "highlight": "summary"}
+            ]
+        elif any(k in t_low for k in ["architecture", "layer", "client", "server", "network", "database", "sql", "osi", "tcp", "kernel", "memory", "distributed", "cloud", "hardware"]):
+            family = "architecture_diagram"
+            v_type = "architecture_diagram"
+            desc = f"Layered system architecture showing components and data flow for {clean_topic}."
+            steps = [
+                {"step": 1, "text": f"Interface / Input Layer: {nodes[0]}.", "highlight": "layer0"},
+                {"step": 2, "text": f"Core Processing & Control Layer: {nodes[min(1, len(nodes)-1)]}.", "highlight": "layer1"},
+                {"step": 3, "text": f"Storage / Output Layer: {nodes[min(2, len(nodes)-1)]}.", "highlight": "layer2"}
+            ]
+        elif any(k in t_low for k in ["algorithm", "scheduling", "process", "flowchart", "step", "sdlc", "lifecycle", "pipeline", "workflow", "round robin", "queue", "stack", "reaction"]):
+            family = "flowchart_process"
+            v_type = "flowchart_diagram"
+            desc = f"Step-by-step operational flowchart tracing how {clean_topic} executes from start to finish."
+            steps = [
+                {"step": i + 1, "text": f"Stage {i + 1}: {n}", "highlight": f"node{i}"}
+                for i, n in enumerate(nodes[:4])
+            ]
+        elif any(k in t_low for k in ["history", "evolution", "generation", "timeline", "era", "phase 1", "phase 2"]):
+            family = "timeline_sequence"
+            v_type = "timeline_diagram"
+            desc = f"Sequential timeline mapping the progression of {clean_topic}."
+            steps = [
+                {"step": i + 1, "text": f"Phase {i + 1}: {n}", "highlight": f"phase{i}"}
+                for i, n in enumerate(nodes[:4])
+            ]
+        elif any(k in t_low for k in ["graph", "linear", "exponential", "logarithm", "thermodynamic", "boyle", "charles", "entropy", "function", "slope"]):
+            family = "math_function_plot"
+            v_type = "math_graph"
+            desc = f"Quantitative relationship plot modeling {clean_topic}."
+            steps = [
+                {"step": 1, "text": "Observe how the dependent variable responds as the independent variable increases.", "highlight": "curve"},
+                {"step": 2, "text": "Adjust the scale parameter to inspect slope and rate of change.", "highlight": "slope"}
+            ]
+        else:
+            family = "concept_mindmap"
+            v_type = "mindmap_diagram"
+            desc = f"Concept map connecting {clean_topic} to the core ideas and subtopics in your study material."
+            steps = [
+                {"step": i + 1, "text": f"Key Concept {i + 1}: {n}", "highlight": f"branch{i}"}
+                for i, n in enumerate(nodes[:4])
+            ]
 
         return {
             "id": "dynamic_concept_flow",
-            "title": f"Interactive Concept Model: {clean_topic}",
+            "family": family,
+            "title": f"{clean_topic} — Visual Model",
             "subject": sub,
-            "type": "dynamic_concept_model",
-            "description": f"Real-time conceptual architecture and process simulation representing {clean_topic} from your uploaded study notes.",
-            "defaultParams": {"intensity": 60, "flowSpeed": 1.5},
+            "type": v_type,
+            "description": desc,
+            "defaultParams": {"zoom": 1.0, "activeStage": 1},
             "paramControls": [
-                {"name": "intensity", "label": "Concept Intensity", "min": 10, "max": 100, "step": 10, "unit": "%"},
-                {"name": "flowSpeed", "label": "Dynamic Flow Speed", "min": 0.5, "max": 3.0, "step": 0.5, "unit": "x"}
+                {"name": "zoom", "label": "Diagram Zoom", "min": 0.8, "max": 1.4, "step": 0.1, "unit": "x"},
+                {"name": "activeStage", "label": "Highlight Stage", "min": 1, "max": max(2, len(steps)), "step": 1, "unit": ""}
             ],
-            "explanationSteps": [
-                {"step": 1, "text": f"Stage 1 ({key_term_1}): Core foundational condition and initial parameters of {clean_topic}.", "highlight": "inputNode"},
-                {"step": 2, "text": f"Stage 2 ({key_term_2}): Mechanism, active interaction, and governing rules from your notes.", "highlight": "processNode"},
-                {"step": 3, "text": f"Stage 3 ({key_term_3}): Equilibrium, resultant output, and practical implications.", "highlight": "outputNode"}
-            ],
-            "formula": f"\\text{{{clean_topic}}} \\implies \\text{{{key_term_1}}} \\xrightarrow{{\\Delta}} \\text{{{key_term_3}}}",
+            "visualData": {
+                "centerTopic": clean_topic,
+                "nodes": nodes,
+                "comparisons": comparisons
+            },
+            "explanationSteps": steps,
+            "formula": f"\\text{{{clean_topic}}}",
             "educationalVideos": [
-                {"title": f"Educational Resource: {clean_topic}", "source": "Open Courseware", "url": "https://www.khanacademy.org"}
+                {"title": f"Explore {clean_topic} on Khan Academy", "source": "Khan Academy", "url": f"https://www.khanacademy.org/search?page_search_query={clean_topic.replace(' ', '+')}"}
             ]
         }
 

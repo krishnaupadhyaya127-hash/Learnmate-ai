@@ -385,8 +385,14 @@ def get_visual_for_concept(topic: str = Query(...)):
 
 # --- Assessments ---
 @app.get("/api/assessments/quiz")
-def get_quiz(topic: str = Query(...), subject: str = Query("Physics"), language: str = Query("en")):
-    return assessment_service.generate_quiz(topic, subject, language)
+def get_quiz(
+    topic: str = Query(...),
+    subject: str = Query("General Academics"),
+    language: str = Query("en"),
+    document_id: Optional[str] = Query(None),
+    user_id: str = Query("guest")
+):
+    return assessment_service.generate_quiz(topic, subject, language, document_id=document_id, user_id=user_id)
 
 @app.post("/api/assessments/evaluate")
 def evaluate_quiz(req: QuizEvaluateRequest):
@@ -413,8 +419,13 @@ def evaluate_teach_back(req: TeachBackRequest):
 
 # --- Language Bridge ---
 @app.get("/api/language-bridge")
-def get_language_bridge(topic: str = Query(...), regional_language: str = Query("kn")):
-    return language_bridge_service.get_bridge_data(topic, regional_language)
+def get_language_bridge(
+    topic: str = Query(...),
+    regional_language: str = Query("kn"),
+    document_id: Optional[str] = Query(None),
+    user_id: str = Query("guest")
+):
+    return language_bridge_service.get_bridge_data(topic, regional_language, document_id=document_id, user_id=user_id)
 
 # --- Learning Analytics & Progress ---
 @app.get("/api/analytics")

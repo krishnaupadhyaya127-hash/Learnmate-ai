@@ -50,16 +50,6 @@ class LearningAnalyticsService:
             elif m["mastery_score"] < 60:
                 revision_needed.append(item)
 
-        # If no recorded mastery yet, add realistic beginner initial state
-        if not mastery_list:
-            mastery_list = [
-                {"topic": "Newton's Second Law (F = ma)", "subject": "Physics", "score": 85, "attempts": 2, "status": "mastered", "lastAssessed": "Recent"},
-                {"topic": "Calculus: Tangent Slopes", "subject": "Mathematics", "score": 70, "attempts": 1, "status": "practicing", "lastAssessed": "Recent"},
-                {"topic": "Newton's Third Law Pairs", "subject": "Physics", "score": 50, "attempts": 1, "status": "needs_revision", "lastAssessed": "Recent"}
-            ]
-            strong_topics = [mastery_list[0]]
-            revision_needed = [mastery_list[2]]
-
         # Misconceptions tracked
         cursor.execute("SELECT * FROM misconceptions WHERE user_id = ? ORDER BY last_seen DESC LIMIT 5", (user_id,))
         misconception_rows = cursor.fetchall()

@@ -36,31 +36,6 @@ class RevisionService:
                 "scheduledDate": (now + timedelta(days=1)).strftime("%Y-%m-%d")
             })
 
-        # If no weak topics recorded yet, provide thoughtful initial practice recommendations
-        if not recommendations:
-            recommendations = [
-                {
-                    "id": "rev-1",
-                    "topic": "Newton's Third Law Action-Reaction Pairs",
-                    "subject": "Physics",
-                    "urgency": "Recommended Today",
-                    "currentMastery": 55,
-                    "recommendedAction": "Review why action and reaction forces act on different bodies",
-                    "encouragingMessage": "Let's reinforce why action and reaction never cancel each other out with a fun skateboard example!",
-                    "scheduledDate": now.strftime("%Y-%m-%d")
-                },
-                {
-                    "id": "rev-2",
-                    "topic": "Calculus Tangent Secant Limits",
-                    "subject": "Mathematics",
-                    "urgency": "Scheduled in 2 Days",
-                    "currentMastery": 70,
-                    "recommendedAction": "Interactive slider graph practice",
-                    "encouragingMessage": "Ready to test finding the slope when Δx reaches zero?",
-                    "scheduledDate": (now + timedelta(days=2)).strftime("%Y-%m-%d")
-                }
-            ]
-
         conn.close()
         return recommendations
 

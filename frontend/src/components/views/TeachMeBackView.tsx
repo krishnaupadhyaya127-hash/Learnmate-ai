@@ -106,7 +106,7 @@ export const TeachMeBackView: React.FC<TeachMeBackViewProps> = ({
       </div>
 
       {!result ? (
-        <form onSubmit={handleSubmit} className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-sm space-y-5">
+        <form onSubmit={handleSubmit} className="study-surface p-6 sm:p-8 space-y-5">
           <div className="flex items-center justify-between">
             <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
               Your Explanation:

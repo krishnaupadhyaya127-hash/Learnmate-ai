@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { VisualConcept } from '../../types';
-import { Play, Pause, RotateCcw, Info, ExternalLink } from 'lucide-react';
+import { Play, Pause, RotateCcw, Info, ExternalLink, ZoomIn, ZoomOut, Compass } from 'lucide-react';
 
 interface VisualSimulationProps {
   visual: VisualConcept;
@@ -11,6 +11,8 @@ export const VisualSimulation: React.FC<VisualSimulationProps> = ({ visual, acti
   const [params, setParams] = useState<Record<string, any>>(visual.defaultParams || {});
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [activeStepState, setActiveStepState] = useState<number>(activeStep);
+  const [spatialZoom, setSpatialZoom] = useState<number>(1.0);
+  const [tilt, setTilt] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -672,96 +674,203 @@ export const VisualSimulation: React.FC<VisualSimulationProps> = ({ visual, acti
         ctx.fillText(`Frequency: ${freq} Hz | Amplitude: ${amp} px`, 30, 50);
 
       } else {
-        // --- DYNAMIC CONCEPT & PROCESS FLOW FOR USER NOTES / CUSTOM TOPICS ---
-        const intensity = Number(params.intensity ?? 60);
-        const flowSpeed = Number(params.flowSpeed ?? 1.5);
-        if (isPlaying) t += flowSpeed * 0.03;
+        // --- INTELLIGENT MULTI-FAMILY VISUALIZATION RENDERER ---
+        const zoom = Number(params.zoom ?? 1.0);
+        const activeStage = Number(params.activeStage ?? activeStepState ?? 1);
+        if (isPlaying) t += 0.03;
 
-        // Background
         ctx.fillStyle = '#f8fafc';
         ctx.fillRect(0, 0, width, height);
 
-        const nodeY = height / 2;
-        const n1X = 110;
-        const n2X = width / 2;
-        const n3X = width - 110;
+        const family = visual.family || 'concept_mindmap';
+        const vData = visual.visualData || { centerTopic: visual.title || 'Concept', nodes: [], comparisons: [] };
+        const nodes = vData.nodes && vData.nodes.length > 0 ? vData.nodes : [visual.title || 'Core Concept', 'Key Mechanism', 'Outcome'];
 
-        // Connecting paths
-        ctx.strokeStyle = '#94a3b8';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(n1X, nodeY);
-        ctx.lineTo(n2X, nodeY);
-        ctx.lineTo(n3X, nodeY);
-        ctx.stroke();
+        const drawLabel = (text: string, x: number, y: number, maxW: number, color = '#0f172a', font = 'bold 11px sans-serif') => {
+          ctx.fillStyle = color;
+          ctx.font = font;
+          ctx.textAlign = 'center';
+          const short = text.length > 26 ? text.slice(0, 24) + '..' : text;
+          ctx.fillText(short, x, y, maxW);
+        };
 
-        // Flowing particles along the concept path
-        const pCycle = 180;
-        ctx.fillStyle = '#0ea5e9';
-        for (let p = 0; p < 6; p++) {
-          const pDist = ((t * 40 + p * 30) % pCycle) / pCycle;
-          let px = 0;
-          if (pDist < 0.5) {
-            px = n1X + (pDist / 0.5) * (n2X - n1X);
-          } else {
-            px = n2X + ((pDist - 0.5) / 0.5) * (n3X - n2X);
-          }
+        ctx.save();
+        ctx.translate(width / 2, height / 2);
+        ctx.scale(zoom, zoom);
+        ctx.translate(-width / 2, -height / 2);
+
+        if (family === 'comparison_matrix' && vData.comparisons && vData.comparisons.length > 0) {
+          const rows = vData.comparisons.slice(0, 4);
+          const startY = 58;
+          const rowH = 52;
+          drawLabel('Concept Comparison Matrix', width / 2, 28, width - 40, '#0f766e', 'bold 13px sans-serif');
+          rows.forEach((row, i) => {
+            const y = startY + i * (rowH + 8);
+            const isHi = activeStage === i + 1;
+            ctx.fillStyle = isHi ? '#ecfdf5' : '#ffffff';
+            ctx.strokeStyle = isHi ? '#0d9488' : '#cbd5e1';
+            ctx.lineWidth = isHi ? 2.5 : 1.2;
+            ctx.beginPath();
+            ctx.roundRect(24, y, width / 2 - 34, rowH, 10);
+            ctx.roundRect(width / 2 + 10, y, width / 2 - 34, rowH, 10);
+            ctx.fill();
+            ctx.stroke();
+
+            drawLabel(row.left, 24 + (width / 2 - 34) / 2, y + 30, width / 2 - 48, '#0f766e', 'bold 11px sans-serif');
+            drawLabel(row.right, width / 2 + 10 + (width / 2 - 34) / 2, y + 30, width / 2 - 48, '#334155', '11px sans-serif');
+          });
+        } else if (family === 'architecture_diagram') {
+          drawLabel(`System Architecture: ${vData.centerTopic.slice(0, 32)}`, width / 2, 28, width - 40, '#1e3a8a', 'bold 13px sans-serif');
+          const layers = nodes.slice(0, 4);
+          const layerH = 44;
+          const colorsArr = ['#eff6ff', '#ecfdf5', '#fefce8', '#f5f3ff'];
+          const bordersArr = ['#2563eb', '#0d9488', '#d97706', '#7c3aed'];
+          layers.forEach((lbl, i) => {
+            const y = 52 + i * (layerH + 14);
+            const isHi = activeStage === i + 1;
+            ctx.fillStyle = colorsArr[i % colorsArr.length];
+            ctx.strokeStyle = bordersArr[i % bordersArr.length];
+            ctx.lineWidth = isHi ? 3 : 1.5;
+            ctx.beginPath();
+            ctx.roundRect(60, y, width - 120, layerH, 10);
+            ctx.fill();
+            ctx.stroke();
+            drawLabel(`Layer ${i + 1}: ${lbl}`, width / 2, y + 26, width - 140, '#0f172a', 'bold 11px sans-serif');
+            if (i < layers.length - 1) {
+              ctx.strokeStyle = '#64748b';
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(width / 2, y + layerH);
+              ctx.lineTo(width / 2, y + layerH + 14);
+              ctx.stroke();
+            }
+          });
+        } else if (family === 'flowchart_process') {
+          drawLabel(`Process Flowchart: ${vData.centerTopic.slice(0, 32)}`, width / 2, 28, width - 40, '#0f766e', 'bold 13px sans-serif');
+          const stepsArr = nodes.slice(0, 4);
+          const boxW = 128;
+          const gap = (width - 60 - stepsArr.length * boxW) / Math.max(1, stepsArr.length - 1);
+          const cy = height / 2;
+          stepsArr.forEach((st, i) => {
+            const bx = 30 + i * (boxW + gap);
+            const isHi = activeStage === i + 1;
+            ctx.fillStyle = isHi ? '#0f766e' : '#ffffff';
+            ctx.strokeStyle = isHi ? '#0f766e' : '#0284c7';
+            ctx.lineWidth = isHi ? 3 : 2;
+            ctx.beginPath();
+            ctx.roundRect(bx, cy - 36, boxW, 72, 12);
+            ctx.fill();
+            ctx.stroke();
+            drawLabel(`Step ${i + 1}`, bx + boxW / 2, cy - 10, boxW - 14, isHi ? '#ccfbf1' : '#0284c7', 'bold 10px sans-serif');
+            drawLabel(st, bx + boxW / 2, cy + 12, boxW - 14, isHi ? '#ffffff' : '#0f172a', 'bold 11px sans-serif');
+
+            if (i < stepsArr.length - 1) {
+              const ax1 = bx + boxW + 2;
+              const ax2 = bx + boxW + gap - 4;
+              ctx.strokeStyle = '#0ea5e9';
+              ctx.lineWidth = 2.5;
+              ctx.beginPath();
+              ctx.moveTo(ax1, cy);
+              ctx.lineTo(ax2, cy);
+              ctx.stroke();
+              const pulseX = ax1 + ((t * 35) % Math.max(8, ax2 - ax1));
+              ctx.fillStyle = '#0284c7';
+              ctx.beginPath();
+              ctx.arc(pulseX, cy, 3.5, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          });
+        } else if (family === 'timeline_sequence') {
+          drawLabel(`Sequence Timeline: ${vData.centerTopic.slice(0, 32)}`, width / 2, 28, width - 40, '#4338ca', 'bold 13px sans-serif');
+          const items = nodes.slice(0, 4);
+          const cy = height / 2 + 10;
+          ctx.strokeStyle = '#6366f1';
+          ctx.lineWidth = 4;
           ctx.beginPath();
-          ctx.arc(px, nodeY, 4, 0, Math.PI * 2);
+          ctx.moveTo(50, cy);
+          ctx.lineTo(width - 50, cy);
+          ctx.stroke();
+          items.forEach((it, i) => {
+            const px = 70 + (i * (width - 140)) / Math.max(1, items.length - 1);
+            const isHi = activeStage === i + 1;
+            ctx.fillStyle = isHi ? '#4f46e5' : '#ffffff';
+            ctx.strokeStyle = '#4f46e5';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(px, cy, isHi ? 16 : 12, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            drawLabel(`${i + 1}`, px, cy + 4, 24, isHi ? '#ffffff' : '#4f46e5', 'bold 11px sans-serif');
+            drawLabel(it, px, i % 2 === 0 ? cy - 30 : cy + 36, 120, '#0f172a', 'bold 10px sans-serif');
+          });
+        } else if (family === 'math_function_plot') {
+          drawLabel(`Quantitative Function Plot: ${vData.centerTopic.slice(0, 32)}`, width / 2, 26, width - 40, '#0f172a', 'bold 13px sans-serif');
+          const ox = 70;
+          const oy = height - 45;
+          ctx.strokeStyle = '#64748b';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(ox, 45);
+          ctx.lineTo(ox, oy);
+          ctx.lineTo(width - 40, oy);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#0d9488';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          for (let px = 0; px <= width - 130; px += 4) {
+            const xNorm = px / (width - 130);
+            const yNorm = Math.pow(xNorm, 1.5);
+            const cy = oy - yNorm * (oy - 60);
+            if (px === 0) ctx.moveTo(ox + px, cy);
+            else ctx.lineTo(ox + px, cy);
+          }
+          ctx.stroke();
+          drawLabel('Input / Independent Variable', width / 2, height - 18, 220, '#475569', '11px sans-serif');
+        } else {
+          // CONCEPT MIND MAP (Radial Topic Overview)
+          drawLabel(`Concept Map: ${vData.centerTopic.slice(0, 36)}`, width / 2, 26, width - 40, '#0f766e', 'bold 13px sans-serif');
+          const cx = width / 2;
+          const cy = height / 2 + 8;
+          const branches = nodes.slice(0, 4);
+          const positions = [
+            { x: 115, y: 85 },
+            { x: width - 115, y: 85 },
+            { x: 115, y: height - 55 },
+            { x: width - 115, y: height - 55 }
+          ];
+          branches.forEach((b, i) => {
+            const pos = positions[i % positions.length];
+            const isHi = activeStage === i + 1;
+            ctx.strokeStyle = isHi ? '#0d9488' : '#94a3b8';
+            ctx.lineWidth = isHi ? 3 : 2;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(pos.x, pos.y);
+            ctx.stroke();
+
+            ctx.fillStyle = isHi ? '#ecfdf5' : '#ffffff';
+            ctx.strokeStyle = isHi ? '#0d9488' : '#0284c7';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.roundRect(pos.x - 85, pos.y - 22, 170, 44, 10);
+            ctx.fill();
+            ctx.stroke();
+            drawLabel(b, pos.x, pos.y + 4, 155, '#0f172a', 'bold 10.5px sans-serif');
+          });
+
+          // Center hub
+          ctx.fillStyle = '#0f766e';
+          ctx.strokeStyle = '#14b8a6';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.roundRect(cx - 88, cy - 26, 176, 52, 14);
           ctx.fill();
+          ctx.stroke();
+          drawLabel(vData.centerTopic, cx, cy + 4, 160, '#ffffff', 'bold 11.5px sans-serif');
         }
 
-        // Node 1: Input / State
-        ctx.fillStyle = '#ffffff';
-        ctx.strokeStyle = '#0284c7';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(n1X, nodeY, 38, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = '#0369a1';
-        ctx.font = 'bold 11px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText("Stage 1", n1X, nodeY - 6);
-        ctx.fillText("Foundation", n1X, nodeY + 12);
-
-        // Node 2: Central Transformation / Concept Core
-        const pulse = Math.sin(t * 3) * 4;
-        ctx.fillStyle = '#0f766e';
-        ctx.strokeStyle = '#14b8a6';
-        ctx.lineWidth = 3 + pulse / 2;
-        ctx.beginPath();
-        ctx.arc(n2X, nodeY, 48 + pulse, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 12px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText("Stage 2: Core", n2X, nodeY - 6);
-        ctx.fillText(`${intensity}% Active`, n2X, nodeY + 12);
-
-        // Node 3: Result / Output Principle
-        ctx.fillStyle = '#ffffff';
-        ctx.strokeStyle = '#16a34a';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(n3X, nodeY, 38, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = '#15803d';
-        ctx.font = 'bold 11px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText("Stage 3", n3X, nodeY - 6);
-        ctx.fillText("Equilibrium", n3X, nodeY + 12);
-
-        // Top banner with user's topic
-        ctx.fillStyle = '#0f172a';
-        ctx.font = 'bold 13px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(`Interactive Dynamic Visual: ${visual.title || "User Material"}`, width / 2, 28);
+        ctx.restore();
       }
 
       if (isPlaying) {
@@ -774,66 +883,109 @@ export const VisualSimulation: React.FC<VisualSimulationProps> = ({ visual, acti
   }, [visual, params, isPlaying]);
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col h-full">
-      {/* Visual Header */}
-      <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+    <div className="glass-card overflow-hidden flex flex-col h-full">
+      {/* Liquid Glass Visual Header */}
+      <div className="px-5 py-4 border-b border-slate-200/70 flex items-center justify-between bg-white/60 backdrop-blur-md">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-brand-100 text-brand-800">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-indigo-50 text-primary-700 border border-indigo-200/80">
               {visual.subject}
             </span>
-            <span className="text-xs text-slate-500">Visual Intelligence Engine</span>
+            <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
+              <Compass className="w-3 h-3 text-teal-600" /> Spatial Visual Intelligence
+            </span>
           </div>
-          <h3 className="font-bold text-slate-800 text-base mt-0.5">{visual.title}</h3>
+          <h3 className="font-extrabold text-slate-900 text-base mt-1">{visual.title}</h3>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <button
             onClick={() => setIsPlaying(!isPlaying)}
-            className="p-2 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-brand-600 hover:border-brand-300 transition-colors shadow-sm"
+            className="p-2 rounded-xl bg-white/90 border border-slate-200 text-slate-700 hover:text-primary-600 hover:border-primary-300 transition-all shadow-2xs"
             title={isPlaying ? "Pause" : "Play"}
           >
             {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
           </button>
           <button
-            onClick={() => setParams(visual.defaultParams || {})}
-            className="p-2 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-brand-600 transition-colors shadow-sm"
-            title="Reset Parameters"
+            onClick={() => {
+              setParams(visual.defaultParams || {});
+              setSpatialZoom(1.0);
+              setTilt({ rx: 0, ry: 0 });
+            }}
+            className="p-2 rounded-xl bg-white/90 border border-slate-200 text-slate-700 hover:text-primary-600 transition-all shadow-2xs"
+            title="Reset Spatial View & Parameters"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Canvas Area */}
-      <div className="relative bg-slate-900/5 flex-1 min-h-[260px] flex items-center justify-center p-3">
-        <canvas
-          ref={canvasRef}
-          width={540}
-          height={280}
-          className="w-full h-full max-h-[300px] rounded-xl bg-white shadow-inner border border-slate-200/60 object-contain"
-        />
+      {/* Spatial 3D Depth Stage */}
+      <div
+        className="relative spatial-stage flex-1 min-h-[290px] flex items-center justify-center p-4 overflow-hidden"
+        onMouseMove={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const nx = (e.clientX - rect.left) / rect.width - 0.5;
+          const ny = (e.clientY - rect.top) / rect.height - 0.5;
+          setTilt({ rx: -ny * 4, ry: nx * 5 });
+        }}
+        onMouseLeave={() => setTilt({ rx: 0, ry: 0 })}
+      >
+        <div
+          className="w-full flex items-center justify-center transition-transform duration-200 ease-out"
+          style={{
+            transform: `perspective(1000px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) scale(${spatialZoom})`
+          }}
+        >
+          <canvas
+            ref={canvasRef}
+            width={540}
+            height={280}
+            className="w-full h-full max-h-[300px] rounded-2xl bg-white/95 shadow-2xl border border-white/30 object-contain"
+          />
+        </div>
 
         {visual.formula && (
-          <div className="absolute top-5 right-5 bg-white/95 backdrop-blur px-3 py-1.5 rounded-lg border border-slate-200 shadow-sm text-xs font-mono font-bold text-slate-700">
+          <div className="absolute top-3 right-3 spatial-dock px-3 py-1.5 text-xs font-mono font-bold text-cyan-200 max-w-[220px] truncate">
             {visual.formula}
           </div>
         )}
+
+        {/* Floating Spatial Zoom & Exploration Dock */}
+        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 spatial-dock px-3 py-1.5 flex items-center gap-2 text-[11px] font-semibold">
+          <button
+            type="button"
+            onClick={() => setSpatialZoom(z => Math.max(0.85, Number((z - 0.1).toFixed(2))))}
+            className="p-1 rounded-lg hover:bg-white/15 text-slate-200 transition-colors"
+            title="Zoom Out"
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+          </button>
+          <span className="text-cyan-200 font-mono min-w-[40px] text-center">{Math.round(spatialZoom * 100)}%</span>
+          <button
+            type="button"
+            onClick={() => setSpatialZoom(z => Math.min(1.25, Number((z + 0.1).toFixed(2))))}
+            className="p-1 rounded-lg hover:bg-white/15 text-slate-200 transition-colors"
+            title="Zoom In"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Interactive Parameter Controls */}
       {visual.paramControls && visual.paramControls.length > 0 && (
-        <div className="p-4 bg-slate-50/80 border-t border-slate-100">
-          <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-            <Info className="w-3.5 h-3.5 text-brand-600" />
-            Interactive Parameters
+        <div className="p-4 bg-slate-50/70 backdrop-blur border-t border-slate-200/70">
+          <div className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
+            <Info className="w-3.5 h-3.5 text-primary-600" />
+            Interactive Spatial Parameters
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {visual.paramControls.map(ctrl => (
-              <div key={ctrl.name} className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
-                <div className="flex justify-between text-xs font-medium text-slate-700 mb-1">
+              <div key={ctrl.name} className="bg-white/95 p-3 rounded-2xl border border-slate-200/80 shadow-2xs">
+                <div className="flex justify-between text-xs font-semibold text-slate-700 mb-1.5">
                   <span>{ctrl.label}</span>
-                  <span className="font-bold text-brand-700">
+                  <span className="font-bold text-primary-700">
                     {params[ctrl.name] ?? ctrl.min} {ctrl.unit}
                   </span>
                 </div>
@@ -844,7 +996,7 @@ export const VisualSimulation: React.FC<VisualSimulationProps> = ({ visual, acti
                   step={ctrl.step ?? 1}
                   value={params[ctrl.name] ?? ctrl.min ?? 0}
                   onChange={(e) => handleParamChange(ctrl.name, parseFloat(e.target.value))}
-                  className="w-full accent-brand-600 cursor-pointer h-1.5 bg-slate-200 rounded-lg"
+                  className="w-full accent-primary-600 cursor-pointer h-1.5 bg-slate-200 rounded-lg"
                 />
               </div>
             ))}
@@ -852,25 +1004,28 @@ export const VisualSimulation: React.FC<VisualSimulationProps> = ({ visual, acti
         </div>
       )}
 
-      {/* Step-by-Step Synchronized Walkthrough */}
+      {/* Step-by-Step Synchronized Walkthrough (High Contrast Study Surface) */}
       {visual.explanationSteps && visual.explanationSteps.length > 0 && (
-        <div className="p-4 border-t border-slate-100 bg-white">
-          <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
-            Step-by-step Visual Insight
+        <div className="p-4 border-t border-slate-200/70 bg-white/95">
+          <div className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider mb-2.5">
+            Synchronized Visual Stages
           </div>
           <div className="space-y-1.5">
             {visual.explanationSteps.map(step => (
               <div
                 key={step.step}
-                onClick={() => setActiveStepState(step.step)}
-                className={`p-2.5 rounded-xl text-xs transition-all cursor-pointer flex items-start gap-2.5 ${
+                onClick={() => {
+                  setActiveStepState(step.step);
+                  handleParamChange('activeStage', step.step);
+                }}
+                className={`p-2.5 rounded-2xl text-xs transition-all cursor-pointer flex items-start gap-2.5 ${
                   activeStepState === step.step
-                    ? 'bg-brand-50 border border-brand-200 text-brand-900 font-medium shadow-2xs'
+                    ? 'bg-indigo-50/90 border border-indigo-200 text-slate-900 font-semibold shadow-2xs'
                     : 'hover:bg-slate-50 text-slate-600 border border-transparent'
                 }`}
               >
                 <span className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 text-[11px] font-bold ${
-                  activeStepState === step.step ? 'bg-brand-600 text-white' : 'bg-slate-200 text-slate-600'
+                  activeStepState === step.step ? 'bg-primary-600 text-white' : 'bg-slate-200 text-slate-600'
                 }`}>
                   {step.step}
                 </span>
@@ -883,16 +1038,16 @@ export const VisualSimulation: React.FC<VisualSimulationProps> = ({ visual, acti
 
       {/* Verified Educational Videos */}
       {visual.educationalVideos && visual.educationalVideos.length > 0 && (
-        <div className="px-4 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs">
-          <span className="text-slate-500 font-medium">Curated Learning Videos:</span>
-          <div className="flex items-center gap-2">
+        <div className="px-4 py-3 bg-slate-50/80 border-t border-slate-200/70 flex items-center justify-between text-xs">
+          <span className="text-slate-500 font-semibold">Curated Learning Videos:</span>
+          <div className="flex items-center gap-2 flex-wrap">
             {visual.educationalVideos.map((vid, idx) => (
               <a
                 key={idx}
                 href={vid.url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-slate-200 hover:border-brand-400 hover:text-brand-700 transition-colors font-medium text-slate-700"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white border border-slate-200 hover:border-primary-400 hover:text-primary-700 transition-colors font-semibold text-slate-700"
               >
                 <span>{vid.source}</span>
                 <ExternalLink className="w-3 h-3 text-slate-400" />

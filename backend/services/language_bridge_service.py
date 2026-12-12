@@ -1,84 +1,181 @@
-from typing import Dict, Any, List
+import re
+from typing import Dict, Any, List, Optional
+from backend.database import get_connection
+from backend.services.document_service import document_service
+from backend.services.translation_service import translation_service
+
 
 class LanguageBridgeService:
-    def __init__(self):
-        self.glossary = {
-            "physics": {
-                "kn": [
-                    {"regional": "ಜಡತ್ವ (Jadatva)", "english": "Inertia", "definition": "The resistance of any physical object to any change in its velocity."},
-                    {"regional": "ಬಲ (Bala)", "english": "Force", "definition": "An external push or pull that can alter a body's state of motion."},
-                    {"regional": "ಸಂವೇಗ (Samvega)", "english": "Momentum", "definition": "The product of an object's mass and its velocity (p = mv)."},
-                    {"regional": "ವೇಗೋತ್ಕರ್ಷ (Vegotkarsha)", "english": "Acceleration", "definition": "The rate of change of velocity per unit time."},
-                    {"regional": "ದ್ರವ್ಯರಾಶಿ (Dravyaraashi)", "english": "Mass", "definition": "A quantitative measure of an object's inertia and matter."}
-                ],
-                "te": [
-                    {"regional": "జడత్వం (Jadatvam)", "english": "Inertia", "definition": "Tendency of an object to resist changes in its motion."},
-                    {"regional": "బలం (Balam)", "english": "Force", "definition": "An interaction that changes or tends to change the state of rest or motion."},
-                    {"regional": "ద్రవ్యవేగం (Dravyavegam)", "english": "Momentum", "definition": "Quantity of motion measured by mass times velocity."},
-                    {"regional": "త్వరణం (Tvaranam)", "english": "Acceleration", "definition": "The rate at which an object changes its velocity."},
-                    {"regional": "ద్రవ్యరాశి (Dravyarasi)", "english": "Mass", "definition": "The amount of matter contained in a body."}
-                ],
-                "hi": [
-                    {"regional": "जड़त्व (Jadatva)", "english": "Inertia", "definition": "The inherent property of a body to resist changes in motion."},
-                    {"regional": "बल (Bal)", "english": "Force", "definition": "An external agency that changes or tends to change the state of motion."},
-                    {"regional": "संवेग (Samveg)", "english": "Momentum", "definition": "The quantity of motion possessed by a body (p = mv)."},
-                    {"regional": "त्वरण (Tvaran)", "english": "Acceleration", "definition": "The time rate of change of velocity."},
-                    {"regional": "द्रव्यमान (Dravyamaan)", "english": "Mass", "definition": "The fundamental measure of inertia."}
-                ]
-            },
-            "math": {
-                "kn": [
-                    {"regional": "ಅವಕಲನ (Avakalana)", "english": "Differentiation / Derivative", "definition": "Calculating instantaneous rate of change."},
-                    {"regional": "ಸ್ಪರ್ಶಕ (Sparshaka)", "english": "Tangent", "definition": "A straight line touching a curve at a single point."},
-                    {"regional": "ಮಿತಿ (Miti)", "english": "Limit", "definition": "The value that a function approaches as input approaches some value."}
-                ],
-                "te": [
-                    {"regional": "అవకలనం (Avakalanam)", "english": "Differentiation", "definition": "Finding the instantaneous rate of change."},
-                    {"regional": "స్పర్శరేఖ (Sparsharekha)", "english": "Tangent", "definition": "A line that touches a curve at only one point."}
-                ],
-                "hi": [
-                    {"regional": "अवकलन (Avakalan)", "english": "Differentiation / Derivative", "definition": "The instantaneous rate of change of a function."},
-                    {"regional": "स्पर्शरेखा (Sparshrekha)", "english": "Tangent", "definition": "A line touching a curve without intersecting at that point."}
-                ]
-            }
-        }
+    """
+    Rebuilt Language Bridge Service:
+    Extracts actual technical terms, definitions, and key points from the student's
+    uploaded material / active lesson and bridges them between their mother tongue
+    and formal academic English. Zero static demo data.
+    """
 
-        self.sentence_templates = [
+    def _resolve_source_text(self, topic: str, user_id: str, document_id: Optional[str]) -> str:
+        if document_id:
+            doc = document_service.get_document(document_id, user_id=user_id)
+            if doc and doc.get("extractedText"):
+                return doc["extractedText"][:6000]
+
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT document_id, content FROM lessons WHERE user_id = ? AND topic = ? ORDER BY created_at DESC LIMIT 1",
+            (user_id, topic)
+        )
+        row = cursor.fetchone()
+        conn.close()
+
+        if row:
+            if row["document_id"]:
+                doc = document_service.get_document(row["document_id"], user_id=user_id)
+                if doc and doc.get("extractedText"):
+                    return doc["extractedText"][:6000]
+            if row["content"]:
+                return row["content"][:6000]
+
+        return ""
+
+    def _extract_terms_and_definitions(self, topic: str, source_text: str) -> List[Dict[str, str]]:
+        """Extracts real technical terms and definitions from the uploaded text."""
+        entries: List[Dict[str, str]] = []
+        seen_terms = set()
+        lines = [ln.strip() for ln in source_text.split("\n") if len(ln.strip()) > 12]
+
+        for ln in lines:
+            clean = re.sub(r'^(#+\s*|\-\s*|\*\s*|\d+[\.\)]\s*)', '', ln).replace("**", "").strip()
+            if re.search(r'(\.jpeg|\.png|\.pdf|px\b)', clean, re.IGNORECASE):
+                continue
+
+            # Pattern 1: "Term: Explanation" or "Term - Explanation"
+            m_colon = re.match(r'^([A-Za-z0-9\s/()\-]{3,40})\s*[:\-]\s+(.{12,220})$', clean)
+            if m_colon:
+                term = m_colon.group(1).strip()
+                defn = m_colon.group(2).strip()
+                if term.lower() not in seen_terms and len(term.split()) <= 5:
+                    seen_terms.add(term.lower())
+                    entries.append({"english": term, "definition": defn})
+                    if len(entries) >= 5:
+                        break
+                    continue
+
+            # Pattern 2: "<Term> is defined as / refers to / means / is a <Definition>"
+            m_def = re.match(r'^([A-Z][A-Za-z0-9\s\-]{2,35}?)\s+(is defined as|refers to|means|is a|are)\s+(.{12,220})$', clean)
+            if m_def:
+                term = m_def.group(1).strip()
+                defn = f"{m_def.group(2)} {m_def.group(3).strip()}"
+                if term.lower() not in seen_terms and len(term.split()) <= 5:
+                    seen_terms.add(term.lower())
+                    entries.append({"english": term, "definition": defn})
+                    if len(entries) >= 5:
+                        break
+
+        # Fallback to key concepts extracted from sentences if explicit colons/definitions were sparse
+        if len(entries) < 3:
+            sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', " ".join(lines)) if len(s.strip()) > 20]
+            for s in sentences:
+                clean_s = re.sub(r'^(#+\s*|\-\s*)', '', s).replace("**", "").strip()
+                words = [w.strip(".,;:()") for w in clean_s.split() if len(w) > 4 and w[0].isupper()]
+                term = " ".join(words[:2]) if words else topic[:30]
+                if term.lower() not in seen_terms:
+                    seen_terms.add(term.lower())
+                    entries.append({"english": term, "definition": clean_s[:180]})
+                if len(entries) >= 5:
+                    break
+
+        if not entries:
+            entries.append({
+                "english": topic,
+                "definition": f"Core academic concept and principles of {topic}."
+            })
+
+        return entries
+
+    def get_bridge_data(
+        self,
+        topic: str,
+        regional_lang: str,
+        document_id: Optional[str] = None,
+        user_id: str = "guest"
+    ) -> Dict[str, Any]:
+        """Builds a personalized Language Bridge directly from the student's uploaded material."""
+        source_text = self._resolve_source_text(topic, user_id, document_id)
+
+        if not source_text and (not topic or not topic.strip() or topic == "No Topic Selected"):
+            return {
+                "topic": topic,
+                "regionalLanguage": regional_lang,
+                "domain": "general",
+                "requiresMaterial": True,
+                "bilingualGlossary": [],
+                "sentenceTemplates": [],
+                "bridgePrompt": "Please upload your study notes or open a lesson first to build your personalized Language Bridge."
+            }
+
+        raw_entries = self._extract_terms_and_definitions(topic, source_text)
+        bilingual_glossary: List[Dict[str, str]] = []
+
+        for item in raw_entries:
+            eng_term = item["english"]
+            eng_def = item["definition"]
+            if regional_lang != "en":
+                try:
+                    reg_term = translation_service.translate_text(eng_term, regional_lang)
+                    reg_expl = translation_service.translate_text(f"{eng_term} means {eng_def}", regional_lang)
+                    regional_display = f"{reg_term} — {reg_expl}"
+                except Exception:
+                    regional_display = f"{eng_term} ({eng_def})"
+            else:
+                regional_display = f"{eng_term} — {eng_def}"
+
+            bilingual_glossary.append({
+                "regional": regional_display,
+                "english": eng_term,
+                "definition": eng_def
+            })
+
+        first_term = raw_entries[0]["english"]
+        first_def = raw_entries[0]["definition"]
+        second_term = raw_entries[1]["english"] if len(raw_entries) > 1 else topic
+
+        sentence_templates = [
             {
                 "id": "template_1",
-                "purpose": "Stating a scientific law formally",
-                "pattern": "According to [Law Name], when an external force acts on [Subject], it produces an acceleration directly proportional to [Variable A] and inversely proportional to [Variable B].",
-                "example": "According to Newton's Second Law, when an external unbalanced force acts on an object, it produces an acceleration directly proportional to the force and inversely proportional to its mass."
+                "purpose": f"Formally defining {first_term} in academic English",
+                "pattern": f"In {topic}, [Concept] is defined as [Formal Mechanism/Property].",
+                "example": f"In {topic}, {first_term} {first_def[0].lower() + first_def[1:] if len(first_def) > 1 else first_def}"
             },
             {
                 "id": "template_2",
-                "purpose": "Explaining cause and effect in exams",
-                "pattern": "Since [Factor A] increases by [Amount], the resulting [Factor B] consequently [increases / decreases] due to [Physical Principle].",
-                "example": "Since the time of contact increases when hands are drawn back, the resulting impulsive force consequently decreases due to the momentum-impulse theorem."
+                "purpose": f"Explaining how {second_term} connects to {topic}",
+                "pattern": f"When analysing {topic}, [Component A] directly influences [Component B] because [Reason].",
+                "example": f"When analysing {topic}, understanding {second_term} helps predict how the overall system behaves."
             },
             {
                 "id": "template_3",
-                "purpose": "Defining mathematical relationships",
-                "pattern": "The derivative f'(x) represents the instantaneous rate of change of [Function] with respect to [Variable], defined as the limit of [Difference Quotient] as h approaches zero.",
-                "example": "The derivative f'(x) represents the instantaneous rate of change of distance with respect to time, defined as the limit of delta s over delta t as delta t approaches zero."
+                "purpose": "Writing a high-scoring examination conclusion",
+                "pattern": f"Therefore, {topic} plays a critical role by [Key Benefit / Application].",
+                "example": f"Therefore, {topic} provides a structured foundation for solving both theoretical and real-world problems."
             }
         ]
 
-    def get_bridge_data(self, topic: str, regional_lang: str) -> Dict[str, Any]:
-        """Provides bilingual glossary and academic sentence building blocks."""
-        t_low = topic.lower()
-        domain = "math" if any(w in t_low for w in ["math", "derivative", "calculus", "limit", "quadratic"]) else "physics"
-
-        domain_terms = self.glossary.get(domain, self.glossary["physics"])
-        terms = domain_terms.get(regional_lang, domain_terms.get("kn", []))
+        bridge_prompt = f"You learned '{topic}' in your preferred language. Now practice expressing these exact concepts from your notes in clear academic English!"
+        if regional_lang != "en":
+            try:
+                bridge_prompt = translation_service.translate_text(bridge_prompt, regional_lang)
+            except Exception:
+                pass
 
         return {
             "topic": topic,
             "regionalLanguage": regional_lang,
-            "domain": domain,
-            "bilingualGlossary": terms,
-            "sentenceTemplates": self.sentence_templates,
-            "bridgePrompt": f"You understood {topic} in your regional language. Now let's explore the academic English phrasing used in national examinations and higher studies!"
+            "domain": topic,
+            "bilingualGlossary": bilingual_glossary,
+            "sentenceTemplates": sentence_templates,
+            "bridgePrompt": bridge_prompt
         }
+
 
 language_bridge_service = LanguageBridgeService()

@@ -269,7 +269,7 @@ export const VoiceInteractionBar: React.FC<VoiceInteractionBarProps> = ({
   };
 
   return (
-    <div className="bg-white border-y border-slate-100 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+    <div className="glass-toolbar border-x-0 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-2 flex-wrap">
         {/* Microphone Button */}
         <button

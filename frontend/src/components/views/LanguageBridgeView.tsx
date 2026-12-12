@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { LanguageBridgeData, LanguageCode } from '../../types';
 import { api } from '../../api';
+import { voiceEngine, SpeechSegment } from '../../utils/voiceEngine';
 import {
   Languages,
   BookOpen,
@@ -17,16 +18,22 @@ import {
 
 interface LanguageBridgeViewProps {
   initialTopic: string;
+  initialDocId?: string | null;
+  userId?: string;
   regionalLanguage: LanguageCode;
+  voiceSpeed?: number;
   onStudyInWorkspace: (topic: string) => void;
 }
 
 export const LanguageBridgeView: React.FC<LanguageBridgeViewProps> = ({
   initialTopic,
+  initialDocId = null,
+  userId = 'guest',
   regionalLanguage = 'kn',
+  voiceSpeed = 1.0,
   onStudyInWorkspace
 }) => {
-  const [topic, setTopic] = useState<string>(initialTopic || "Newton's Laws of Motion");
+  const [topic, setTopic] = useState<string>(initialTopic || "");
   const [lang, setLang] = useState<LanguageCode>(regionalLanguage === 'en' ? 'kn' : regionalLanguage);
   const [bridgeData, setBridgeData] = useState<LanguageBridgeData | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -40,7 +47,7 @@ export const LanguageBridgeView: React.FC<LanguageBridgeViewProps> = ({
     setIsLoading(true);
     stopAllAudio();
     try {
-      const data = await api.getLanguageBridge(topic, lang);
+      const data = await api.getLanguageBridge(topic, lang, initialDocId, userId);
       setBridgeData(data);
     } catch (err) {
       console.error("Bridge load err:", err);
@@ -50,12 +57,19 @@ export const LanguageBridgeView: React.FC<LanguageBridgeViewProps> = ({
   };
 
   useEffect(() => {
+    setTopic(initialTopic || "");
+  }, [initialTopic, initialDocId]);
+
+  useEffect(() => {
     loadBridge();
-  }, [topic, lang]);
+    return () => {
+      voiceEngine.stop();
+    };
+  }, [topic, lang, initialDocId, userId]);
 
   const stopAllAudio = () => {
     stopRequestedRef.current = true;
-    window.speechSynthesis.cancel();
+    voiceEngine.stop();
     setIsPlayingDualLesson(false);
     setActiveSpeechPhase('');
   };
@@ -69,121 +83,84 @@ export const LanguageBridgeView: React.FC<LanguageBridgeViewProps> = ({
 
     if (!bridgeData) return;
 
-    window.speechSynthesis.cancel();
+    voiceEngine.stop();
     stopRequestedRef.current = false;
     setIsPlayingDualLesson(true);
 
-    const regionalLocale = lang === 'kn' ? 'kn-IN' : lang === 'te' ? 'te-IN' : 'hi-IN';
     const terms = bridgeData.bilingualGlossary || [];
     const templates = bridgeData.sentenceTemplates || [];
+    const spd = voiceSpeed || 0.95;
 
-    // Construct sequential speech queue
-    const speechQueue: Array<{ text: string; lang: string; rate: number; label: string }> = [];
+    const segments: SpeechSegment[] = [];
 
-    // Intro
-    speechQueue.push({
+    segments.push({
       text: `Welcome to the bilingual learning bridge for ${topic}. Let us explore the technical terms in both languages, followed by academic exam sentence structures.`,
-      lang: 'en-IN',
-      rate: 0.95,
+      language: 'en',
+      speed: spd,
       label: 'Introduction'
     });
 
-    // All Terms in Both Languages
     terms.forEach((item, idx) => {
-      // 1. Regional word
       const regionalClean = item.regional.replace(/\(.*?\)/g, '').trim();
-      speechQueue.push({
-        text: `Term ${idx + 1}: ${regionalClean}`,
-        lang: regionalLocale,
-        rate: 0.9,
-        label: `Vocabulary: ${regionalClean}`
+      segments.push({
+        text: `${idx + 1}. ${regionalClean}`,
+        language: lang,
+        speed: spd,
+        label: `Regional Meaning: ${item.english}`
       });
-      // 2. Academic English translation and definition
-      speechQueue.push({
-        text: `In Academic English, this is: ${item.english}. Meaning: ${item.definition}`,
-        lang: 'en-IN',
-        rate: 0.95,
+      segments.push({
+        text: `In Academic English, this is ${item.english}. Meaning: ${item.definition}`,
+        language: 'en',
+        speed: spd,
         label: `English Conversion: ${item.english}`
       });
     });
 
-    // Content Below: Sentence Templates
-    speechQueue.push({
+    segments.push({
       text: `Now, let us examine the academic English sentence structures to use in your examinations.`,
-      lang: 'en-IN',
-      rate: 0.95,
+      language: 'en',
+      speed: spd,
       label: 'Exam Writing Structures'
     });
 
     templates.forEach((tmpl, tIdx) => {
-      speechQueue.push({
-        text: `Structure ${tIdx + 1}: ${tmpl.purpose}. The format is: ${tmpl.pattern}. For example: ${tmpl.example}`,
-        lang: 'en-IN',
-        rate: 0.95,
+      segments.push({
+        text: `Structure ${tIdx + 1}: ${tmpl.purpose}. Example: ${tmpl.example}`,
+        language: 'en',
+        speed: spd,
         label: `Exam Template: ${tmpl.purpose}`
       });
     });
 
-    speechQueue.push({
-      text: `You have completed the bilingual lesson. You are now ready to practice explaining this concept in your examinations!`,
-      lang: 'en-IN',
-      rate: 0.95,
-      label: 'Lesson Completed'
-    });
-
-    // Execute sequential playback
-    let currentIdx = 0;
-    const playNext = () => {
-      if (stopRequestedRef.current || currentIdx >= speechQueue.length) {
+    voiceEngine.speakSegments(segments, {
+      onPhaseChange: (lbl) => setActiveSpeechPhase(lbl),
+      onStart: () => setIsPlayingDualLesson(true),
+      onEnd: () => {
         setIsPlayingDualLesson(false);
         setActiveSpeechPhase('');
-        return;
       }
-
-      const item = speechQueue[currentIdx];
-      setActiveSpeechPhase(item.label);
-
-      const utterance = new SpeechSynthesisUtterance(item.text);
-      utterance.lang = item.lang;
-      utterance.rate = item.rate;
-
-      utterance.onend = () => {
-        if (!stopRequestedRef.current) {
-          currentIdx++;
-          setTimeout(playNext, 400);
-        }
-      };
-
-      utterance.onerror = () => {
-        setIsPlayingDualLesson(false);
-        setActiveSpeechPhase('');
-      };
-
-      window.speechSynthesis.speak(utterance);
-    };
-
-    playNext();
+    });
   };
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6 animate-in fade-in duration-300">
-      {/* Top Banner / Master Audio Bar */}
-      <div className="bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 rounded-3xl p-6 sm:p-8 text-white shadow-xl border border-amber-500/40">
+      {/* Top Spatial Banner / Master Audio Bar */}
+      <div className="hero-spatial rounded-3xl p-6 sm:p-8 text-white">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
           <div className="space-y-1 max-w-xl">
-            <span className="text-[10px] font-black uppercase tracking-widest bg-black/20 px-3 py-1 rounded-full border border-white/20">
+            <span className="text-[10px] font-black uppercase tracking-widest bg-white/15 backdrop-blur px-3 py-1 rounded-full border border-white/20 text-cyan-200">
               Language Bridge Engine
             </span>
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight mt-1">
-              Bilingual Audio Lesson: {topic}
+              Bilingual Audio Lesson: {topic || 'Your Study Topic'}
             </h1>
-            <p className="text-xs sm:text-sm text-amber-100 font-medium">
+            <p className="text-xs sm:text-sm text-slate-200 font-medium">
               Understand comfortably in your mother tongue, then hear the full bilingual lesson in academic English.
             </p>
           </div>
 
           {/* Regional Language Switcher */}
-          <div className="flex items-center gap-1 bg-black/25 p-1 rounded-2xl border border-white/20 self-start sm:self-auto shrink-0">
+          <div className="flex items-center gap-1 bg-white/10 backdrop-blur-md p-1 rounded-2xl border border-white/20 self-start sm:self-auto shrink-0">
             {[
               { code: 'kn', label: 'ಕನ್ನಡ' },
               { code: 'hi', label: 'हिन्दी' },
@@ -193,7 +170,7 @@ export const LanguageBridgeView: React.FC<LanguageBridgeViewProps> = ({
                 key={l.code}
                 onClick={() => setLang(l.code as LanguageCode)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all ${
-                  lang === l.code ? 'bg-white text-amber-900 shadow-md scale-102' : 'text-white/80 hover:text-white'
+                  lang === l.code ? 'bg-white text-primary-700 shadow-md' : 'text-white/85 hover:text-white'
                 }`}
               >
                 {l.label}
@@ -203,13 +180,13 @@ export const LanguageBridgeView: React.FC<LanguageBridgeViewProps> = ({
         </div>
 
         {/* Master "Speak Bilingual Lesson" Action Button */}
-        <div className="mt-6 pt-5 border-t border-white/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="mt-6 pt-5 border-t border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <button
             onClick={playCompleteBilingualLesson}
             className={`px-8 py-3.5 rounded-2xl font-black text-xs sm:text-sm transition-all flex items-center justify-center gap-2.5 shadow-lg ${
               isPlayingDualLesson
                 ? 'bg-rose-500 hover:bg-rose-600 text-white animate-pulse'
-                : 'bg-white text-amber-900 hover:bg-amber-50 hover:scale-102 shadow-black/10'
+                : 'bg-white text-midnight-900 hover:bg-cyan-50 shadow-black/20'
             }`}
           >
             {isPlayingDualLesson ? <Square className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}

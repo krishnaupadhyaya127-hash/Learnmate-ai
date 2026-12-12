@@ -1,35 +1,90 @@
 import json
+import re
 import uuid
 import httpx
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
-from backend.config import GEMINI_API_KEY, GEMINI_MODEL
+from backend.config import GEMINI_API_KEY, GEMINI_MODEL, SUPPORTED_LANGUAGES
 from backend.database import get_connection
+from backend.services.document_service import document_service
+from backend.services.translation_service import translation_service
+
 
 class AssessmentService:
     def __init__(self):
         self.api_key = GEMINI_API_KEY
         self.model = GEMINI_MODEL
 
-    def generate_quiz(self, topic: str, subject: str, language: str = "en") -> Dict[str, Any]:
-        """Generates conceptual, multi-choice, and application-based questions in the chosen language."""
+    def _resolve_source_text(self, topic: str, user_id: str, document_id: Optional[str]) -> str:
+        """Fetches the student's active uploaded document or recent lesson text (strictly user-isolated)."""
+        if document_id:
+            doc = document_service.get_document(document_id, user_id=user_id)
+            if doc and doc.get("extractedText"):
+                return doc["extractedText"][:6000]
+
+        # Check active student's recent lesson for this topic
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT document_id, content FROM lessons WHERE user_id = ? AND topic = ? ORDER BY created_at DESC LIMIT 1",
+            (user_id, topic)
+        )
+        row = cursor.fetchone()
+        conn.close()
+
+        if row:
+            if row["document_id"]:
+                doc = document_service.get_document(row["document_id"], user_id=user_id)
+                if doc and doc.get("extractedText"):
+                    return doc["extractedText"][:6000]
+            if row["content"]:
+                return row["content"][:6000]
+
+        return ""
+
+    def generate_quiz(
+        self,
+        topic: str,
+        subject: str,
+        language: str = "en",
+        document_id: Optional[str] = None,
+        user_id: str = "guest"
+    ) -> Dict[str, Any]:
+        """Generates conceptual, multi-choice, and application-based questions grounded in active material."""
+        source_text = self._resolve_source_text(topic, user_id, document_id)
+
+        if not source_text and (not topic or not topic.strip() or topic == "No Topic Selected"):
+            return {
+                "quizId": str(uuid.uuid4()),
+                "topic": topic,
+                "subject": subject,
+                "language": language,
+                "totalQuestions": 0,
+                "requiresMaterial": True,
+                "message": "Please upload study notes or select a lesson first to generate source-grounded questions.",
+                "questions": []
+            }
+
         if self.api_key and len(self.api_key.strip()) > 5:
             try:
-                return self._generate_with_gemini(topic, subject, language)
+                return self._generate_with_gemini(topic, subject, language, source_text)
             except Exception:
-                return self._generate_pedagogical_quiz(topic, subject, language)
+                return self._generate_source_grounded_quiz(topic, subject, language, source_text)
         else:
-            return self._generate_pedagogical_quiz(topic, subject, language)
+            return self._generate_source_grounded_quiz(topic, subject, language, source_text)
 
-    def _generate_with_gemini(self, topic: str, subject: str, language: str) -> Dict[str, Any]:
-        lang_name = "Kannada" if language == "kn" else "Hindi" if language == "hi" else "Telugu" if language == "te" else "English"
+    def _generate_with_gemini(self, topic: str, subject: str, language: str, source_text: str) -> Dict[str, Any]:
+        lang_name = SUPPORTED_LANGUAGES.get(language, SUPPORTED_LANGUAGES["en"])["name"]
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent?key={self.api_key}"
-        prompt = f"""Generate a 3-question adaptive conceptual quiz for students in India.
+        prompt = f"""Generate a 3-question adaptive conceptual quiz strictly grounded in the student's uploaded material.
 Topic: {topic}
 Subject: {subject}
 Language: {lang_name} ({language})
 
-CRITICAL: All questions, options, explanations, and common misconceptions MUST BE IN {lang_name} ({language})!
+Source Material:
+{source_text[:4000]}
+
+CRITICAL: All questions, options, explanations, and common misconceptions MUST BE IN {lang_name} ({language}) and strictly test concepts from the Source Material!
 Return JSON:
 {{
   "quizId": "{str(uuid.uuid4())}",
@@ -61,201 +116,95 @@ Return JSON:
             raw = data["candidates"][0]["content"]["parts"][0]["text"]
             return json.loads(raw)
 
-    def _generate_pedagogical_quiz(self, topic: str, subject: str, language: str) -> Dict[str, Any]:
-        t_low = topic.lower()
+    def _generate_source_grounded_quiz(self, topic: str, subject: str, language: str, source_text: str) -> Dict[str, Any]:
+        """Builds source-grounded questions dynamically from extracted concepts, then translates fully if language != 'en'."""
+        lines = [ln.strip() for ln in source_text.split("\n") if len(ln.strip()) > 15 and not ln.strip().startswith("#")]
+        clean_sents: List[str] = []
+        for ln in lines:
+            cl = re.sub(r'^(#+\s*|\-\s*|\*\s*|\d+[\.\)]\s*)', '', ln).replace("**", "").strip()
+            if len(cl) > 20 and not re.search(r'(\.jpeg|\.png|\.pdf|px\b)', cl, re.IGNORECASE):
+                clean_sents.append(cl)
 
-        # ================= KANNADA QUIZ =================
-        if language == "kn":
-            if "newton" in t_low or "motion" in t_low or "force" in t_low:
-                questions = [
-                    {
-                        "id": "q1",
-                        "type": "conceptual",
-                        "difficulty": "medium",
-                        "question": "ನ್ಯೂಟನ್‌ನ ಮೂರನೇ ನಿಯಮದ ಪ್ರಕಾರ, ಕ್ರಿಯೆ ಮತ್ತು ಪ್ರತಿಕ್ರಿಯೆ ಬಲಗಳು ಒಂದನ್ನೊಂದು ಏಕೆ ರದ್ದುಪಡಿಸುವುದಿಲ್ಲ?",
-                        "options": [
-                            "ಏಕೆಂದರೆ ಅವು ಎರಡು ಪ್ರತ್ಯೇಕ ಕಾಯಗಳ (different bodies) ಮೇಲೆ ಕಾರ್ಯನಿರ್ವಹಿಸುತ್ತವೆ",
-                            "ಏಕೆಂದರೆ ಕ್ರಿಯೆಯು ಪ್ರತಿಕ್ರಿಯೆಗಿಂತ ಮೊದಲೇ ನಡೆಯುತ್ತದೆ",
-                            "ಏಕೆಂದರೆ ಕ್ರಿಯೆಯ ಬಲವು ಪ್ರತಿಕ್ರಿಯೆಗಿಂತ ಯಾವಾಗಲೂ ಶಕ್ತಿಯುತವಾಗಿರುತ್ತದೆ",
-                            "ಏಕೆಂದರೆ ಒಂದು ಗುರುತ್ವಾಕರ್ಷಣಾ ಬಲ ಮತ್ತು ಇನ್ನೊಂದು ಘರ್ಷಣಾ ಬಲ"
-                        ],
-                        "correctAnswerIndex": 0,
-                        "explanation": "ಕ್ರಿಯೆ ಮತ್ತು ಪ್ರತಿಕ್ರಿಯೆ ಬಲಗಳು ಒಂದೇ ಕಾಯದ ಮೇಲಲ್ಲ, ಎರಡು ವಿಭಿನ್ನ ವಸ್ತುಗಳ ಮೇಲೆ ವರ್ತಿಸುವುದರಿಂದ ಅವು ಪರಸ್ಪರ ರದ್ದಾಗಲು ಸಾಧ್ಯವಿಲ್ಲ.",
-                        "commonMisconception": "ಸಮನಾದ ಮತ್ತು ವಿರುದ್ಧ ಬಲಗಳು ಎಂದರೆ ಸದಿಶ ರದ್ದಾಗುತ್ತವೆ ಎಂದು ಭಾವಿಸುವುದು; ಆದರೆ ಅವು ಒಂದೇ ಕಾಯದ ಮೇಲಿದ್ದಾಗ ಮಾತ್ರ ರದ್ದಾಗುತ್ತವೆ!"
-                    },
-                    {
-                        "id": "q2",
-                        "type": "application",
-                        "difficulty": "medium",
-                        "question": "ವೇಗವಾಗಿ ಬರುವ ಕ್ರಿಕೆಟ್ ಚೆಂಡನ್ನು ಕ್ಯಾಚ್ ಹಿಡಿಯುವಾಗ ಫೀಲ್ಡರ್ ಕೈಗಳನ್ನು ಹಿಂದಕ್ಕೆ ಎಳೆಯುತ್ತಾರೆ. ಯಾವ ವೈಜ್ಞಾನಿಕ ತತ್ವದಿಂದ ಕೈಗೆ ನೋವಾಗುವುದು ತಪ್ಪುತ್ತದೆ?",
-                        "options": [
-                            "ಸಂಪರ್ಕ ಸಮಯವನ್ನು (Δt) ಹೆಚ್ಚಿಸುವುದರಿಂದ ಕೈ ಮೇಲೆ ಬೀಳುವ ಆಘಾತದ ಬಲ (F = Δp/Δt) ಕಡಿಮೆಯಾಗುತ್ತದೆ",
-                            "ಇದು ಚೆಂಡಿನ ಒಟ್ಟು ಸಂವೇಗವನ್ನು ವೇಗವಾಗಿ ಶೂನ್ಯಗೊಳಿಸುತ್ತದೆ",
-                            "ಇದು ಚೆಂಡಿನ ದ್ರವ್ಯರಾಶಿಯನ್ನು ಕಡಿಮೆ ಮಾಡುತ್ತದೆ",
-                            "ಇದು ಗಾಳಿಯ ಘರ್ಷಣೆಯನ್ನು ಸಂಪೂರ್ಣವಾಗಿ ಇಲ್ಲವಾಗಿಸುತ್ತದೆ"
-                        ],
-                        "correctAnswerIndex": 0,
-                        "explanation": "ಸಮಯವನ್ನು ಹೆಚ್ಚಿಸುವುದರಿಂದ ಸಂವೇಗ ಬದಲಾವಣೆಯ ದರ (ಆಘಾತ ಬಲ) ಗಣನೀಯವಾಗಿ ಕಡಿಮೆಯಾಗುತ್ತದೆ.",
-                        "commonMisconception": "ಕೈಗಳನ್ನು ಹಿಂದಕ್ಕೆ ಎಳೆಯುವುದರಿಂದ ಒಟ್ಟು ಸಂವೇಗ ಬದಲಾವಣೆ (Δp) ಕಡಿಮೆಯಾಗುತ್ತದೆ ಎಂದು ತಪ್ಪಾಗಿ ತಿಳಿದುಕೊಳ್ಳುವುದು."
-                    },
-                    {
-                        "id": "q3",
-                        "type": "conceptual",
-                        "difficulty": "hard",
-                        "question": "F = ma ಸೂತ್ರದಲ್ಲಿ, ಪ್ರಯೋಗಿಸಲಾದ ಬಲವನ್ನು ಅರ್ಧಕ್ಕೆ ಇಳಿಸಿ (F/2) ಮತ್ತು ದ್ರವ್ಯರಾಶಿಯನ್ನು ದ್ವಿಗುಣಗೊಳಿಸಿದರೆ (2m), ವೇಗೋತ್ಕರ್ಷವು (a) ಏನಾಗುತ್ತದೆ?",
-                        "options": [
-                            "ವೇಗೋತ್ಕರ್ಷವು ಮೂಲ ಮೌಲ್ಯದ 1/4 ರಷ್ಟಾಗುತ್ತದೆ (ಒಂದು ನಾಲ್ಕಾಂಶ)",
-                            "ವೇಗೋತ್ಕರ್ಷವು ದ್ವಿಗುಣಗೊಳ್ಳುತ್ತದೆ",
-                            "ವೇಗೋತ್ಕರ್ಷವು ಮೊದಲಿನಂತೆಯೇ ಬದಲಾಗದೆ ಇರುತ್ತದೆ",
-                            "ವೇಗೋತ್ಕರ್ಷವು ಅರ್ಧದಷ್ಟಾಗುತ್ತದೆ"
-                        ],
-                        "correctAnswerIndex": 0,
-                        "explanation": "a = F / m. ಇಲ್ಲಿ F' = F/2 ಮತ್ತು m' = 2m ಆದಾಗ, a' = (F/2)/(2m) = F / (4m) = a/4.",
-                        "commonMisconception": "ವ್ಯಸ್ತಾನುಪಾತದ ಸಂಬಂಧವನ್ನು ಲೆಕ್ಕಿಸದೆ ಕೇವಲ ಅರ್ಧವಾಗುತ್ತದೆ ಎಂದು ಊಹಿಸುವುದು."
-                    }
-                ]
-            else: # General topic Kannada
-                questions = [
-                    {
-                        "id": "q1",
-                        "type": "conceptual",
-                        "difficulty": "medium",
-                        "question": f"{topic} ಪರಿಕಲ್ಪನೆಯ ಮೂಲಭೂತ ವೈಜ್ಞಾನಿಕ ತತ್ವ ಯಾವುದು?",
-                        "options": [
-                            f"{subject} ವಿಷಯದಲ್ಲಿ ಕಾರಣ ಮತ್ತು ಪರಿಣಾಮದ ನಡುವಿನ ನೇರ ಸಂಬಂಧವನ್ನು ಸ್ಥಾಪಿಸುವುದು",
-                            "ಸೂತ್ರಗಳನ್ನು ಕೇವಲ ಕಂಠಪಾಠ ಮಾಡುವುದು",
-                            "ಗಡಿ ಷರತ್ತುಗಳನ್ನು ಕಡೆಗಣಿಸುವುದು",
-                            "ಎಲ್ಲಾ ಪರಿಮಾಣಗಳು ಸ್ವತಂತ್ರವಾಗಿವೆ ಎಂದು ಊಹಿಸುವುದು"
-                        ],
-                        "correctAnswerIndex": 0,
-                        "explanation": f"{subject} ನಲ್ಲಿ {topic} ಅನ್ನು ನಿಜವಾಗಿ ಅರ್ಥಮಾಡಿಕೊಳ್ಳಲು ಅದರ ಮೂಲ ನಿಯಮಗಳನ್ನು ಅರಿಯಬೇಕು.",
-                        "commonMisconception": "ಪರಿಕಲ್ಪನೆಯ ಆಳವಾದ ತಿಳುವಳಿಕೆ ಇಲ್ಲದೆ ಕೇವಲ ಪರೀಕ್ಷೆಗಾಗಿ ಸೂತ್ರಗಳನ್ನು ಬಾಯಿಪಾಠ ಮಾಡುವುದು."
-                    }
-                ]
+        # Extract candidate definitions & key statements from the student's actual text
+        def_sents = [s for s in clean_sents if re.search(r'\b(is|are|means|defined as|represents|causes|produces|allows|uses)\b', s, re.IGNORECASE)]
+        fact_1 = def_sents[0] if len(def_sents) > 0 else (clean_sents[0] if clean_sents else f"{topic} governs the core relationships in {subject}.")
+        fact_2 = def_sents[1] if len(def_sents) > 1 else (clean_sents[1] if len(clean_sents) > 1 else f"Applying {topic} requires verifying the underlying conditions in {subject}.")
+        fact_3 = clean_sents[2] if len(clean_sents) > 2 else f"Understanding {topic} helps solve real-world and examination problems in {subject}."
 
-        # ================= TELUGU QUIZ =================
-        elif language == "te":
-            questions = [
-                {
-                    "id": "q1",
-                    "type": "conceptual",
-                    "difficulty": "medium",
-                    "question": "న్యూటన్ మూడవ నియమంలోని చర్య మరియు ప్రతిచర్య బలాలు ఒకదానికొకటి ఎందుకు రద్దు కావు?",
-                    "options": [
-                        "ఎందుకంటే అవి రెండు వేర్వేరు వస్తువులపై పనిచేస్తాయి",
-                        "ఎందుకంటే చర్య ప్రతిచర్య కంటే ముందు జరుగుతుంది",
-                        "ఎందుకంటే చర్య బలం ఎల్లప్పుడూ బలంగా ఉంటుంది",
-                        "ఎందుకంటే ఒకటి గురుత్వాకర్షణ మరియు మరొకటి ఘర్షణ"
-                    ],
-                    "correctAnswerIndex": 0,
-                    "explanation": "చర్య మరియు ప్రతిచర్య బలాలు రెండు వేర్వేరు వస్తువులపై పనిచేస్తాయి కాబట్టి అవి ఒకదానికొకటి రద్దు కావు.",
-                    "commonMisconception": "సమాన మరియు వ్యతిరేక బలాలు ఎల్లప్పుడూ రద్దు అవుతాయని అనుకోవడం."
-                },
-                {
-                    "id": "q2",
-                    "type": "application",
-                    "difficulty": "medium",
-                    "question": "క్రికెట్ క్యాచ్ పట్టేటప్పుడు ఫీల్డర్ చేతులను వెనక్కి ఎందుకు లాగుతాడు?",
-                    "options": [
-                        "సమయం (Δt) పెరగడం వల్ల చేతిపై పడే బలం (F = Δp/Δt) తగ్గుతుంది",
-                        "బంతి ద్రవ్యరాశి తగ్గుతుంది",
-                        "బంతి వేగం పెరుగుతుంది",
-                        "ఘర్షణ పూర్తిగా పోతుంది"
-                    ],
-                    "correctAnswerIndex": 0,
-                    "explanation": "సమయం పెంచడం వల్ల సంవేగ మార్పు రేటు తగ్గి చేతికి గాయం కాదు.",
-                    "commonMisconception": "చేతులు వెనక్కి లాగడం వల్ల బంతి వేగం శూన్యం కాదని అనుకోవడం."
-                }
-            ]
+        # Shorten facts cleanly for MCQ options
+        def _short(txt: str, limit: int = 125) -> str:
+            return txt[:limit].rstrip(" ,;.") + ("..." if len(txt) > limit else "")
 
-        # ================= HINDI QUIZ =================
-        elif language == "hi":
-            questions = [
-                {
-                    "id": "q1",
-                    "type": "conceptual",
-                    "difficulty": "medium",
-                    "question": "न्यूटन के तीसरे नियम के अनुसार क्रिया और प्रतिक्रिया बल एक-दूसरे को निरस्त (cancel) क्यों नहीं करते?",
-                    "options": [
-                        "क्योंकि वे दो अलग-अलग वस्तुओं पर कार्य करते हैं",
-                        "क्योंकि क्रिया प्रतिक्रिया से पहले होती है",
-                        "क्योंकि क्रिया बल हमेशा अधिक शक्तिशाली होता है",
-                        "क्योंकि एक गुरुत्वाकर्षण बल है और दूसरा घर्षण बल"
-                    ],
-                    "correctAnswerIndex": 0,
-                    "explanation": "क्रिया और प्रतिक्रिया बल दो अलग-अलग निकायों पर कार्य करते हैं, इसलिए वे एक ही वस्तु पर कभी निरस्त नहीं होते।",
-                    "commonMisconception": "यह मानना कि समान और विपरीत बल स्वतः ही एक-दूसरे को समाप्त कर देते हैं।"
-                },
-                {
-                    "id": "q2",
-                    "type": "application",
-                    "difficulty": "medium",
-                    "question": "क्रिकेटर गेंद पकड़ते समय हाथ पीछे की ओर क्यों खींचता है?",
-                    "options": [
-                        "समय (Δt) बढ़ जाता है, जिससे हाथों पर लगने वाला आवेगी बल (F = Δp/Δt) कम हो जाता है",
-                        "गेंद का द्रव्यमान कम हो जाता है",
-                        "गेंद की दिशा बदल जाती है",
-                        "घर्षण समाप्त हो जाता है"
-                    ],
-                    "correctAnswerIndex": 0,
-                    "explanation": "हाथ पीछे खींचने से संवेग परिवर्तन की दर घट जाती है, जिससे चोट नहीं लगती।",
-                    "commonMisconception": "यह सोचना कि कुल संवेग में बदलाव कम हो जाता है।"
-                }
-            ]
+        questions_en = [
+            {
+                "id": "q1",
+                "type": "conceptual",
+                "difficulty": "easy",
+                "question": f"Based on your study material on '{topic}', which statement accurately captures the core concept?",
+                "options": [
+                    _short(fact_1),
+                    f"{topic} operates independently without any governing rules or relationships in {subject}.",
+                    f"{topic} is only a formatting rule and has no conceptual role in {subject}.",
+                    "None of the principles in the material affect real systems."
+                ],
+                "correctAnswerIndex": 0,
+                "explanation": f"Directly from your notes on {topic}: {fact_1}",
+                "commonMisconception": f"Treating {topic} as an isolated definition instead of connecting its core mechanism."
+            },
+            {
+                "id": "q2",
+                "type": "application",
+                "difficulty": "medium",
+                "question": f"When applying '{topic}' in {subject}, which principle from your notes must be kept in mind?",
+                "options": [
+                    "Ignore all boundary conditions and variable relationships.",
+                    _short(fact_2),
+                    "Skip conceptual reasoning and memorize unrelated equations.",
+                    "Assume input parameters have zero effect on the outcome."
+                ],
+                "correctAnswerIndex": 1,
+                "explanation": f"Your material highlights this key relationship: {fact_2}",
+                "commonMisconception": "Overlooking the specific conditions under which the principle holds true."
+            },
+            {
+                "id": "q3",
+                "type": "conceptual",
+                "difficulty": "hard",
+                "question": f"Why is mastering '{topic}' important for solving deeper problems in {subject}?",
+                "options": [
+                    "It only applies to memorizing file names and headings.",
+                    "It replaces the need to understand cause and effect.",
+                    _short(fact_3),
+                    "It contradicts all other topics in the same subject."
+                ],
+                "correctAnswerIndex": 2,
+                "explanation": f"As established in your study material: {fact_3}",
+                "commonMisconception": "Memorizing terms without understanding how the concept connects to problem solving."
+            }
+        ]
 
-        # ================= ENGLISH QUIZ =================
-        else:
-            questions = [
-                {
-                    "id": "q1",
-                    "type": "conceptual",
-                    "difficulty": "medium",
-                    "question": "Why don't Newton's third law action and reaction forces cancel each other out?",
-                    "options": [
-                        "Because they act on two different bodies",
-                        "Because action occurs before reaction",
-                        "Because action is always stronger than reaction",
-                        "Because one force is gravitational and the other is friction"
-                    ],
-                    "correctAnswerIndex": 0,
-                    "explanation": "Action and reaction forces act on two separate bodies, so they can never cancel each other out on a single object.",
-                    "commonMisconception": "Believing equal and opposite forces automatically cancel out, ignoring that vector cancellation only applies to forces acting on the SAME body."
-                },
-                {
-                    "id": "q2",
-                    "type": "application",
-                    "difficulty": "medium",
-                    "question": "A cricket player pulls their hands backward while catching a fast cricket ball. Which physical principle explains why this reduces injury?",
-                    "options": [
-                        "It increases the contact time (Δt), thereby reducing the impulsive impact force (F = Δp / Δt)",
-                        "It decreases the momentum of the ball to zero faster",
-                        "It reverses the direction of the ball's mass",
-                        "It eliminates friction completely"
-                    ],
-                    "correctAnswerIndex": 0,
-                    "explanation": "By moving hands back, contact time Δt increases. For a fixed momentum change, the impulsive force F = Δp / Δt decreases, protecting the hands.",
-                    "commonMisconception": "Thinking that pulling hands reduces total momentum change; only the rate of change is reduced."
-                },
-                {
-                    "id": "q3",
-                    "type": "conceptual",
-                    "difficulty": "hard",
-                    "question": "If a constant net force F is applied to mass m, and then mass is doubled while force is halved, what happens to acceleration?",
-                    "options": [
-                        "Acceleration becomes 1/4 of its original value",
-                        "Acceleration doubles",
-                        "Acceleration stays exactly the same",
-                        "Acceleration becomes 1/2 of its original value"
-                    ],
-                    "correctAnswerIndex": 0,
-                    "explanation": "From F = ma, a = F / m. If F' = F/2 and m' = 2m, then a' = (F/2) / (2m) = F / (4m) = a / 4.",
-                    "commonMisconception": "Confusing inverse proportionalities or failing to combine both changes."
-                }
-            ]
+        # Translate ALL questions, options, explanations, and misconceptions into selected language
+        questions = questions_en
+        if language != "en":
+            translated_qs = []
+            for q in questions_en:
+                try:
+                    translated_qs.append({
+                        "id": q["id"],
+                        "type": q["type"],
+                        "difficulty": q["difficulty"],
+                        "question": translation_service.translate_text(q["question"], language),
+                        "options": [translation_service.translate_text(opt, language) for opt in q["options"]],
+                        "correctAnswerIndex": q["correctAnswerIndex"],
+                        "explanation": translation_service.translate_text(q["explanation"], language),
+                        "commonMisconception": translation_service.translate_text(q["commonMisconception"], language),
+                    })
+                except Exception:
+                    translated_qs.append(q)
+            questions = translated_qs
 
-        quiz_id = str(uuid.uuid4())
         return {
-            "quizId": quiz_id,
+            "quizId": str(uuid.uuid4()),
             "topic": topic,
             "subject": subject,
             "language": language,
@@ -307,52 +256,49 @@ Return JSON:
 
         score_percentage = int((correct_count / total) * 100) if total > 0 else 0
 
-        # Multilingual encouraging feedback
         if language == "kn":
             if score_percentage == 100:
                 feedback = "ಅದ್ಭುತ ಪರಿಕಲ್ಪನಾ ತಿಳುವಳಿಕೆ! ನೀವು ಪ್ರತಿಯೊಂದು ತತ್ವವನ್ನು ಸ್ಪಷ್ಟವಾಗಿ ಗ್ರಹಿಸಿದ್ದೀರಿ."
                 mastery_status = "mastered"
             elif score_percentage >= 60:
-                feedback = "ತುಂಬಾ ಉತ್ತಮ ಸಾಧನೆ! ಮೂಲಭೂತ ತತ್ವಗಳನ್ನು ಚೆನ್ನಾಗಿ ಅರ್ಥಮಾಡಿಕೊಂಡಿದ್ದೀರಿ. ಕೆಲವೊಂದು ಸೂಕ್ಷ್ಮ ಅಂಶಗಳನ್ನು ಪುನರಾವರ್ತಿಸಿದರೆ ಸಂಪೂರ್ಣ ಪರಿಣತರಾಗುತ್ತೀರಿ."
+                feedback = "ತುಂಬಾ ಉತ್ತಮ ಸಾಧನೆ! ಮೂಲಭೂತ ತತ್ವಗಳನ್ನು ಚೆನ್ನಾಗಿ ಅರ್ಥಮಾಡಿಕೊಂಡಿದ್ದೀರಿ."
                 mastery_status = "practicing"
             else:
                 feedback = "ಯಾವುದೇ ಆತಂಕ ಬೇಡ! ತಪ್ಪುಗಳೇ ಕಲಿಕೆಯ ಮೊದಲ ಹೆಜ್ಜೆ. ಕಷ್ಟವಾದ ಪರಿಕಲ್ಪನೆಯನ್ನು ಮತ್ತೊಮ್ಮೆ ಸರಳವಾಗಿ ನೋಡೋಣ."
                 mastery_status = "needs_revision"
         elif language == "te":
             if score_percentage == 100:
-                feedback = "అద్భుతమైన అవగాహన! మీరు ప్రతి విషయాన్ని స్పష్టంగా అర్థం చేసుకున్నారు."
+                feedback = "అద్భుతమైన అవగాహన! మీరు ప్రతి సూత్రాన్ని స్పష్టంగా నేర్చుకున్నారు."
                 mastery_status = "mastered"
             elif score_percentage >= 60:
-                feedback = "చాలా బాగుంది! ప్రాథమిక విషయాలపై మంచి పట్టు సాధించారు."
+                feedback = "చాలా బాగా చేశారు! ప్రాథమిక అంశాలను బాగా అర్థం చేసుకున్నారు."
                 mastery_status = "practicing"
             else:
-                feedback = "భయం లేదు! తప్పుల ద్వారానే ఎక్కువ నేర్చుకుంటాము."
+                feedback = "ఆందోళన చెందకండి! తప్పులు నేర్చుకోవడానికి మొదటి అడుగు. మళ్ళీ సరళంగా నేర్చుకుందాం."
                 mastery_status = "needs_revision"
         elif language == "hi":
             if score_percentage == 100:
-                feedback = "शानदार प्रदर्शन! आपने सभी सिद्धांतों को पूरी स्पष्टता से समझ लिया है।"
+                feedback = "शानदार समझ! आपने हर अवधारणा को बहुत स्पष्ट रूप से समझ लिया है।"
                 mastery_status = "mastered"
             elif score_percentage >= 60:
-                feedback = "बहुत अच्छा प्रयास! आपकी बुनियादी समझ मजबूत है।"
+                feedback = "बहुत बढ़िया प्रयास! आपने मुख्य सिद्धांतों को अच्छे से समझा है।"
                 mastery_status = "practicing"
             else:
-                feedback = "कोई चिंता की बात नहीं! गलतियां ही सीखने की सीढ़ियां हैं।"
+                feedback = "बिल्कुल चिंता न करें! गलतियाँ सीखने की पहली सीढ़ी हैं। आइए इसे फिर से आसान भाषा में समझें।"
                 mastery_status = "needs_revision"
         else:
             if score_percentage == 100:
-                feedback = "Outstanding mastery! You have a crystal-clear conceptual understanding."
+                feedback = "Outstanding conceptual clarity! You mastered every core principle tested here."
                 mastery_status = "mastered"
             elif score_percentage >= 60:
-                feedback = "Well done! You have a solid grasp on the fundamentals. A quick review of the tricky points will make you invincible."
+                feedback = "Great progress! You grasped the fundamental ideas. Let's review the highlighted details to reach 100%."
                 mastery_status = "practicing"
             else:
-                feedback = "No worries at all! Mistakes are the best stepping stones to real learning. Let's review the tricky concepts."
+                feedback = "No worries at all! Mistakes are the best stepping stones in learning. Let's revisit this concept together."
                 mastery_status = "needs_revision"
 
         assessment_id = str(uuid.uuid4())
-        created_at = datetime.now(timezone.utc).isoformat()
-
-        # Database persistence
+        now = datetime.now(timezone.utc).isoformat()
         conn = get_connection()
         cursor = conn.cursor()
 
@@ -360,44 +306,31 @@ Return JSON:
         INSERT INTO assessments (id, user_id, lesson_id, topic, subject, score, total_questions, questions_json, answers_json, misconceptions_json, feedback, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
-            assessment_id,
-            user_id,
-            lesson_id,
-            topic,
-            subject,
-            correct_count,
-            total,
-            json.dumps(questions),
-            json.dumps(student_answers),
-            json.dumps(misconceptions_detected),
-            feedback,
-            created_at
+            assessment_id, user_id, lesson_id, topic, subject, correct_count, total,
+            json.dumps(questions), json.dumps(student_answers), json.dumps(misconceptions_detected),
+            feedback, now
         ))
 
-        # Update Concept Mastery
-        cursor.execute("SELECT * FROM concept_mastery WHERE user_id = ? AND topic = ?", (user_id, topic))
-        existing_mastery = cursor.fetchone()
-        if existing_mastery:
-            prev_score = existing_mastery["mastery_score"]
-            attempts = existing_mastery["total_attempts"] + 1
-            new_score = round((prev_score * 0.4) + (score_percentage * 0.6), 1)
+        cursor.execute("SELECT id, total_attempts, mastery_score FROM concept_mastery WHERE user_id = ? AND topic = ?", (user_id, topic))
+        existing = cursor.fetchone()
+        if existing:
+            new_attempts = existing["total_attempts"] + 1
+            blended_score = round((existing["mastery_score"] * 0.4) + (score_percentage * 0.6), 1)
+            new_status = "mastered" if blended_score >= 80 else ("practicing" if blended_score >= 55 else "needs_revision")
             cursor.execute("""
-            UPDATE concept_mastery
-            SET mastery_score = ?, total_attempts = ?, status = ?, last_assessed = ?
-            WHERE user_id = ? AND topic = ?
-            """, (new_score, attempts, mastery_status, created_at, user_id, topic))
+            UPDATE concept_mastery SET mastery_score = ?, total_attempts = ?, status = ?, last_assessed = ? WHERE id = ?
+            """, (blended_score, new_attempts, new_status, now, existing["id"]))
         else:
             cursor.execute("""
             INSERT INTO concept_mastery (id, user_id, subject, topic, mastery_score, total_attempts, status, last_assessed)
-            VALUES (?, ?, ?, ?, ?, 1, ?, ?)
-            """, (str(uuid.uuid4()), user_id, subject, topic, float(score_percentage), mastery_status, created_at))
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (str(uuid.uuid4()), user_id, subject, topic, float(score_percentage), 1, mastery_status, now))
 
-        # Save identified misconceptions
         for m in misconceptions_detected:
             cursor.execute("""
-            INSERT INTO misconceptions (id, user_id, topic, misconception_text, correction_text, last_seen)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """, (str(uuid.uuid4()), user_id, topic, m["misconception"], m["correction"], created_at))
+            INSERT INTO misconceptions (id, user_id, topic, misconception_text, correction_text, resolved, last_seen)
+            VALUES (?, ?, ?, ?, ?, 0, ?)
+            """, (str(uuid.uuid4()), user_id, topic, m["misconception"], m["correction"], now))
 
         conn.commit()
         conn.close()
@@ -410,9 +343,9 @@ Return JSON:
             "percentage": score_percentage,
             "status": mastery_status,
             "feedback": feedback,
-            "language": language,
             "detailedResults": detailed_results,
             "misconceptions": misconceptions_detected
         }
+
 
 assessment_service = AssessmentService()

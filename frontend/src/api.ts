@@ -127,8 +127,9 @@ export const api = {
     return res.json();
   },
 
-  async getQuiz(topic: string, subject = 'Physics', language = 'en'): Promise<QuizData> {
-    const res = await fetch(`${BASE_URL}/assessments/quiz?topic=${encodeURIComponent(topic)}&subject=${encodeURIComponent(subject)}&language=${language}`);
+  async getQuiz(topic: string, subject = 'General Academics', language = 'en', documentId?: string | null, userId = 'guest'): Promise<QuizData> {
+    const docParam = documentId ? `&document_id=${encodeURIComponent(documentId)}` : '';
+    const res = await fetch(`${BASE_URL}/assessments/quiz?topic=${encodeURIComponent(topic)}&subject=${encodeURIComponent(subject)}&language=${language}&user_id=${encodeURIComponent(userId)}${docParam}`);
     return res.json();
   },
 
@@ -164,8 +165,9 @@ export const api = {
     return res.json();
   },
 
-  async getLanguageBridge(topic: string, regionalLang = 'kn'): Promise<LanguageBridgeData> {
-    const res = await fetch(`${BASE_URL}/language-bridge?topic=${encodeURIComponent(topic)}&regional_language=${regionalLang}`);
+  async getLanguageBridge(topic: string, regionalLang = 'kn', documentId?: string | null, userId = 'guest'): Promise<LanguageBridgeData> {
+    const docParam = documentId ? `&document_id=${encodeURIComponent(documentId)}` : '';
+    const res = await fetch(`${BASE_URL}/language-bridge?topic=${encodeURIComponent(topic)}&regional_language=${regionalLang}&user_id=${encodeURIComponent(userId)}${docParam}`);
     return res.json();
   },
 

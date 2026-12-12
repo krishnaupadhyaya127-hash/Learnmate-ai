@@ -81,7 +81,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       )}
 
       {/* Main Settings Form */}
-      <form onSubmit={handleSaveProfile} className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-sm space-y-6">
+      <form onSubmit={handleSaveProfile} className="study-surface p-6 sm:p-8 space-y-6">
         <div>
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
             Student Name
