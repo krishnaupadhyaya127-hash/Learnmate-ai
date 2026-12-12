@@ -1,9 +1,7 @@
 import React, { useState } from 'react';
 import { StudentProfile, LanguageCode, AcademicLevel, ExplanationModeId } from '../../types';
-import { api } from '../../api';
 import {
   Settings,
-  Key,
   Languages,
   Volume2,
   CheckCircle2,
@@ -28,8 +26,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [academicLevel, setAcademicLevel] = useState<AcademicLevel>(profile.academic_level);
   const [voiceSpeed, setVoiceSpeed] = useState<number>(profile.voice_speed || 1.0);
   const [explanationStyle, setExplanationStyle] = useState<ExplanationModeId>(profile.explanation_style || 'simple');
-  const [geminiKey, setGeminiKey] = useState<string>('');
-  const [keyStatus, setKeyStatus] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -43,20 +39,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     });
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 3000);
-  };
-
-  const handleSaveGeminiKey = async () => {
-    if (!geminiKey.trim()) return;
-    try {
-      const res = await api.updateGeminiKey(geminiKey.trim());
-      if (res.geminiActive) {
-        setKeyStatus("Gemini API Key activated successfully! Live LLM is now connected.");
-      } else {
-        setKeyStatus("Key saved, but validation failed. Reverting to Built-in Pedagogical Intelligence.");
-      }
-    } catch (err) {
-      setKeyStatus("Error saving key: " + String(err));
-    }
   };
 
   return (
@@ -166,49 +148,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </button>
       </form>
 
-      {/* AI Model Provider & Gemini API Key */}
+      {/* AI Intelligence Engine Status */}
       <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-sm space-y-4">
         <div className="flex items-center gap-2">
-          <Key className="w-5 h-5 text-amber-600" />
-          <h2 className="text-lg font-bold text-slate-900">AI Intelligence Provider</h2>
+          <Sparkles className="w-5 h-5 text-indigo-600" />
+          <h2 className="text-lg font-bold text-slate-900">AI Intelligence Engine</h2>
         </div>
 
         <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-          <div className="text-slate-500 font-semibold uppercase text-[10px]">Current Active Provider:</div>
+          <div className="text-slate-500 font-semibold uppercase text-[10px]">Active Engine:</div>
           <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
             <Sparkles className="w-4 h-4 text-amber-500" />
             {aiProvider}
           </div>
           <p className="text-slate-600 text-[11px] pt-1">
-            When no external API key is entered, LEARNMATE AI seamlessly uses its high-quality built-in pedagogical intelligence engine across Kannada, Hindi, Telugu, and English.
+            LEARNMATE AI uses its built-in Vector RAG + Pedagogical Intelligence Engine across Kannada, Hindi, Telugu, and English without requiring any user API keys.
           </p>
-        </div>
-
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-            Google Gemini API Key (Optional)
-          </label>
-          <div className="flex gap-2">
-            <input
-              type="password"
-              value={geminiKey}
-              onChange={(e) => setGeminiKey(e.target.value)}
-              placeholder="AIzaSy..."
-              className="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 focus:border-amber-500 text-xs sm:text-sm font-mono outline-none"
-            />
-            <button
-              type="button"
-              onClick={handleSaveGeminiKey}
-              className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-sm transition-colors"
-            >
-              Connect Key
-            </button>
-          </div>
-          {keyStatus && (
-            <p className="text-xs text-amber-800 font-medium mt-2 bg-amber-50 p-2 rounded-lg border border-amber-200">
-              {keyStatus}
-            </p>
-          )}
         </div>
       </div>
     </div>

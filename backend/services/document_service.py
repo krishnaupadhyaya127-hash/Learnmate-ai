@@ -443,7 +443,7 @@ All values in the left subtree are strictly LESS than the node's value; all valu
             "ocr_provider": "none",
             "reason": (
                 "We could not read clear text or notes from this image. "
-                "Please upload a sharper, well-lit photograph of your notes, or add a GEMINI_API_KEY in Settings for advanced handwriting recognition."
+                "Please upload a sharper, well-lit photograph of your notes or a PDF document."
             )
         }
 
