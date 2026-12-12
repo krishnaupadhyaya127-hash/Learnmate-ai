@@ -134,7 +134,10 @@ class EmbeddingService:
     def _embed_with_local(self, texts: List[str], batch_size: int = 32) -> Tuple[np.ndarray, Dict[str, Any]]:
         if self._is_low_memory_linux():
             return self._embed_with_lightweight_ngram(texts)
-        model = self._get_local_model()
+        try:
+            model = self._get_local_model()
+        except ImportError:
+            return self._embed_with_lightweight_ngram(texts)
         vecs = model.encode(
             texts,
             batch_size=batch_size,
