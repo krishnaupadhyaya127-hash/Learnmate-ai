@@ -293,39 +293,76 @@ All values in the left subtree are strictly LESS than the node's value; all valu
         return ""
 
     def _run_tesseract_ocr(self, image_path: Path) -> str:
-        """Runs Tesseract OCR CLI with EXIF-orientation & contrast preprocessing."""
+        """Multi-pass Tesseract OCR supporting raw images, EXIF-rotated photos, sparse/boxed text, and dark-mode screenshots."""
         tess = shutil.which("tesseract")
         if not tess:
             return ""
+
+        def _exec_tess(target: Path, psms: Tuple[str, ...]) -> str:
+            best = ""
+            for psm in psms:
+                try:
+                    proc = subprocess.run(
+                        [tess, str(target), "stdout", "--psm", psm],
+                        capture_output=True,
+                        text=True,
+                        timeout=20,
+                    )
+                    out = proc.stdout.strip() if proc.returncode == 0 else ""
+                    if len(out) > len(best):
+                        best = out
+                    if len(best) >= 40:
+                        return best
+                except Exception:
+                    pass
+            return best
+
+        best_text = ""
+
+        # Pass 1: Original file directly (preserves exact behaviour for already-clean images)
+        raw_out = _exec_tess(image_path, ("6", "3", "11"))
+        if len(raw_out) >= 40:
+            return raw_out
+        best_text = raw_out
+
+        # Pass 2 & 3: Safe EXIF-transpose, grayscale, autocontrast, upscale, and dark-mode inversion
         tmp_path = image_path.parent / f"_ocr_prep_{image_path.stem}.png"
         try:
             with Image.open(image_path) as im:
-                im = ImageOps.exif_transpose(im)
-                im = ImageOps.grayscale(im)
-                im = ImageOps.autocontrast(im)
-                if im.width < 900:
-                    scale = max(2, int(1200 / max(1, im.width)))
-                    im = im.resize((im.width * scale, im.height * scale), Image.Resampling.LANCZOS)
-                im.save(tmp_path, format="PNG")
-            target_path = tmp_path if tmp_path.exists() else image_path
-            for psm in ("3", "6"):
-                proc = subprocess.run(
-                    [tess, str(target_path), "stdout", "--psm", psm],
-                    capture_output=True,
-                    text=True,
-                    timeout=20,
-                )
-                if proc.returncode == 0 and len(proc.stdout.strip()) >= 15:
-                    return proc.stdout.strip()
+                try:
+                    im = ImageOps.exif_transpose(im)
+                except Exception:
+                    pass
+                gray = ImageOps.grayscale(im)
+                if gray.width < 1100:
+                    scale = min(4, max(2, int(1400 / max(1, gray.width))))
+                    gray = gray.resize((gray.width * scale, gray.height * scale), Image.Resampling.LANCZOS)
+
+                prep = ImageOps.autocontrast(gray, cutoff=1)
+                prep.save(tmp_path, format="PNG")
+                prep_out = _exec_tess(tmp_path, ("3", "6", "11"))
+                if len(prep_out) > len(best_text):
+                    best_text = prep_out
+                if len(best_text) >= 40:
+                    return best_text
+
+                # Dark-mode screenshot pass (white text on dark background)
+                mean_luma = ImageStat.Stat(gray).mean[0]
+                if mean_luma < 125:
+                    inv = ImageOps.autocontrast(ImageOps.invert(gray), cutoff=1)
+                    inv.save(tmp_path, format="PNG")
+                    inv_out = _exec_tess(tmp_path, ("6", "11", "3"))
+                    if len(inv_out) > len(best_text):
+                        best_text = inv_out
         except Exception as e:
-            print(f"Tesseract OCR error: {e}")
+            print(f"Tesseract OCR prep error: {e}")
         finally:
             if tmp_path.exists():
                 try:
                     tmp_path.unlink()
                 except Exception:
                     pass
-        return ""
+        return best_text
 
     def _run_rapidocr(self, image_path: Path) -> str:
         """Pure-Python ONNX OCR fallback for Linux/Render environments without system tesseract."""
@@ -417,24 +454,28 @@ All values in the left subtree are strictly LESS than the node's value; all valu
         ext = filename.lower().rsplit(".", 1)[-1] if "." in filename else "jpeg"
         mime = {"png": "image/png", "webp": "image/webp", "gif": "image/gif"}.get(ext, "image/jpeg")
 
+        def _is_valid_ocr(t: str) -> bool:
+            s = (t or "").strip()
+            return len(s) >= 8 and bool(re.search(r'[A-Za-z0-9\u0900-\u0D7F]{2,}', s))
+
         # 1. Try Gemini Vision if configured
         text = self._run_gemini_vision_ocr(file_bytes, mime)
-        if text and len(text.strip()) >= 15:
+        if _is_valid_ocr(text):
             return {"readable": True, "text": text.strip(), "ocr_provider": "gemini_vision", "reason": ""}
 
         # 2. Try Tesseract CLI
         text = self._run_tesseract_ocr(saved_path)
-        if text and len(text.strip()) >= 15:
+        if _is_valid_ocr(text):
             return {"readable": True, "text": text.strip(), "ocr_provider": "tesseract_ocr", "reason": ""}
 
         # 3. Try RapidOCR (cross-platform pure-Python ONNX OCR for Render/Linux)
         text = self._run_rapidocr(saved_path)
-        if text and len(text.strip()) >= 15:
+        if _is_valid_ocr(text):
             return {"readable": True, "text": text.strip(), "ocr_provider": "rapidocr", "reason": ""}
 
         # 4. Try native macOS Vision OCR
         text = self._run_mac_vision_ocr(saved_path)
-        if text and len(text.strip()) >= 15:
+        if _is_valid_ocr(text):
             return {"readable": True, "text": text.strip(), "ocr_provider": "apple_vision_ocr", "reason": ""}
 
         return {
