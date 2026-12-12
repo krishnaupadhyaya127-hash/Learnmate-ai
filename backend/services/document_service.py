@@ -310,6 +310,20 @@ All values in the left subtree are strictly LESS than the node's value; all valu
             print(f"Tesseract OCR error: {e}")
         return ""
 
+    def _run_rapidocr(self, image_path: Path) -> str:
+        """Pure-Python ONNX OCR fallback for Linux/Render environments without system tesseract."""
+        try:
+            from rapidocr_onnxruntime import RapidOCR
+            if not hasattr(self, "_rapid_ocr_engine") or self._rapid_ocr_engine is None:
+                self._rapid_ocr_engine = RapidOCR()
+            result, _ = self._rapid_ocr_engine(str(image_path))
+            if result:
+                lines = [str(item[1]).strip() for item in result if len(item) >= 2 and str(item[1]).strip()]
+                return "\n".join(lines).strip()
+        except Exception as e:
+            print(f"RapidOCR error: {e}")
+        return ""
+
     def _run_gemini_vision_ocr(self, file_bytes: bytes, mime: str) -> str:
         """Uses Gemini Multimodal Vision to transcribe handwritten/printed notes & diagrams."""
         active_key = self.api_key or os.environ.get("GEMINI_API_KEY", "")
@@ -390,7 +404,12 @@ All values in the left subtree are strictly LESS than the node's value; all valu
         if text and len(text.strip()) >= 15:
             return {"readable": True, "text": text.strip(), "ocr_provider": "tesseract_ocr", "reason": ""}
 
-        # 3. Try native macOS Vision OCR
+        # 3. Try RapidOCR (cross-platform pure-Python ONNX OCR for Render/Linux)
+        text = self._run_rapidocr(saved_path)
+        if text and len(text.strip()) >= 15:
+            return {"readable": True, "text": text.strip(), "ocr_provider": "rapidocr", "reason": ""}
+
+        # 4. Try native macOS Vision OCR
         text = self._run_mac_vision_ocr(saved_path)
         if text and len(text.strip()) >= 15:
             return {"readable": True, "text": text.strip(), "ocr_provider": "apple_vision_ocr", "reason": ""}
