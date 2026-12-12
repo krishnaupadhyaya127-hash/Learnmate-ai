@@ -54,6 +54,7 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
   const [voiceHeardText, setVoiceHeardText] = useState<string>('');
   const [autoReadVoice, setAutoReadVoice] = useState<boolean>(true);
   const recognitionRef = useRef<any>(null);
+  const quizReqIdRef = useRef<number>(0);
 
   const languagesList: Array<{ code: LanguageCode; label: string; native: string }> = [
     { code: 'kn', label: 'Kannada', native: 'ಕನ್ನಡ' },
@@ -70,6 +71,7 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
   };
 
   const loadQuiz = async (overrideLang?: LanguageCode) => {
+    const reqId = ++quizReqIdRef.current;
     const targetLang = overrideLang || quizLanguage;
     setIsLoading(true);
     setQuizResult(null);
@@ -80,11 +82,14 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
 
     try {
       const data = await api.getQuiz(topic, subject, targetLang, initialDocId, userId);
+      if (reqId !== quizReqIdRef.current) return;
       setQuizData(data);
     } catch (err) {
       console.error("Quiz load err:", err);
     } finally {
-      setIsLoading(false);
+      if (reqId === quizReqIdRef.current) {
+        setIsLoading(false);
+      }
     }
   };
 
@@ -294,10 +299,7 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
             {languagesList.map(l => (
               <button
                 key={l.code}
-                onClick={() => {
-                  setQuizLanguage(l.code);
-                  loadQuiz(l.code);
-                }}
+                onClick={() => setQuizLanguage(l.code)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all ${
                   quizLanguage === l.code
                     ? 'bg-teal-700 text-white shadow-xs scale-102'
@@ -313,7 +315,7 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
           {/* Auto Read Voice Toggle */}
           <button
             onClick={() => {
-              if (isSpeakingQuestion) stopAudio();
+              if (autoReadVoice) stopAudio();
               setAutoReadVoice(!autoReadVoice);
             }}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border shadow-2xs ${
