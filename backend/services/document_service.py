@@ -293,21 +293,38 @@ All values in the left subtree are strictly LESS than the node's value; all valu
         return ""
 
     def _run_tesseract_ocr(self, image_path: Path) -> str:
-        """Runs Tesseract OCR CLI if installed on the host/container."""
+        """Runs Tesseract OCR CLI with EXIF-orientation & contrast preprocessing."""
         tess = shutil.which("tesseract")
         if not tess:
             return ""
+        tmp_path = image_path.parent / f"_ocr_prep_{image_path.stem}.png"
         try:
-            proc = subprocess.run(
-                [tess, str(image_path), "stdout", "--psm", "6"],
-                capture_output=True,
-                text=True,
-                timeout=20,
-            )
-            if proc.returncode == 0 and proc.stdout.strip():
-                return proc.stdout.strip()
+            with Image.open(image_path) as im:
+                im = ImageOps.exif_transpose(im)
+                im = ImageOps.grayscale(im)
+                im = ImageOps.autocontrast(im)
+                if im.width < 900:
+                    scale = max(2, int(1200 / max(1, im.width)))
+                    im = im.resize((im.width * scale, im.height * scale), Image.Resampling.LANCZOS)
+                im.save(tmp_path, format="PNG")
+            target_path = tmp_path if tmp_path.exists() else image_path
+            for psm in ("3", "6"):
+                proc = subprocess.run(
+                    [tess, str(target_path), "stdout", "--psm", psm],
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                )
+                if proc.returncode == 0 and len(proc.stdout.strip()) >= 15:
+                    return proc.stdout.strip()
         except Exception as e:
             print(f"Tesseract OCR error: {e}")
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except Exception:
+                    pass
         return ""
 
     def _run_rapidocr(self, image_path: Path) -> str:
@@ -332,7 +349,6 @@ All values in the left subtree are strictly LESS than the node's value; all valu
 
         try:
             b64_data = base64.b64encode(file_bytes).decode("utf-8")
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={active_key}"
             prompt = (
                 "You are a precise academic OCR and document intelligence system.\n"
                 "Transcribe ALL readable text, headings, definitions, mathematical equations, and diagram labels from this educational image.\n"
@@ -350,14 +366,21 @@ All values in the left subtree are strictly LESS than the node's value; all valu
                     ]
                 }]
             }
+            candidate_models = []
+            for m in (GEMINI_MODEL, "gemini-2.5-flash", "gemini-1.5-flash"):
+                if m and m not in candidate_models:
+                    candidate_models.append(m)
             with httpx.Client(timeout=30.0) as client:
-                resp = client.post(url, json=payload)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-                    if "UNREADABLE_CONTENT" in text:
-                        return ""
-                    return text
+                for model_name in candidate_models:
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={active_key}"
+                    resp = client.post(url, json=payload)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                        if "UNREADABLE_CONTENT" in text:
+                            return ""
+                        return text
+                    print(f"Gemini Vision OCR ({model_name}) status={resp.status_code}: {resp.text[:200]}")
         except Exception as e:
             print(f"Gemini Vision OCR error: {e}")
         return ""

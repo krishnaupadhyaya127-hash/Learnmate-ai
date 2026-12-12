@@ -97,7 +97,43 @@ class EmbeddingService:
         }
         return arr, meta
 
+    def _is_low_memory_linux(self) -> bool:
+        """Detects constrained <1.2GB Linux containers (e.g. Render 512MB free tier) to avoid PyTorch OOM."""
+        try:
+            if os.path.exists("/proc/meminfo"):
+                with open("/proc/meminfo", "r") as f:
+                    for line in f:
+                        if line.startswith("MemTotal:"):
+                            kb = int(line.split()[1])
+                            return kb < 1_200_000
+        except Exception:
+            pass
+        return False
+
+    def _embed_with_lightweight_ngram(self, texts: List[str], dim: int = 384) -> Tuple[np.ndarray, Dict[str, Any]]:
+        """Zero-OOM deterministic char/word n-gram projection for 512MB containers when API embedding is unavailable."""
+        vecs = np.zeros((len(texts), dim), dtype=np.float32)
+        for row_idx, txt in enumerate(texts):
+            s = (txt or "").lower()
+            tokens = s.split()
+            for tok in tokens:
+                h = int(hashlib.md5(tok.encode("utf-8")).hexdigest(), 16)
+                vecs[row_idx, h % dim] += 1.5
+            for i in range(max(0, len(s) - 2)):
+                tri = s[i:i + 3]
+                h = int(hashlib.md5(tri.encode("utf-8")).hexdigest(), 16)
+                vecs[row_idx, h % dim] += 0.5
+        arr = self._normalize(vecs)
+        return arr, {
+            "provider": "lightweight_ngram",
+            "model": "multilingual-char-ngram-384",
+            "version": "v1",
+            "vector_dim": dim,
+        }
+
     def _embed_with_local(self, texts: List[str], batch_size: int = 32) -> Tuple[np.ndarray, Dict[str, Any]]:
+        if self._is_low_memory_linux():
+            return self._embed_with_lightweight_ngram(texts)
         model = self._get_local_model()
         vecs = model.encode(
             texts,
